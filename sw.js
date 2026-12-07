@@ -1,4 +1,4 @@
-const CACHE = 'blueprint-v5.14';
+const CACHE = 'blueprint-v5.15';
 const ASSETS = [
   './',
   './index.html',
@@ -44,7 +44,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // dict / blocks_all / blocktex は network-first（MOD から sync した最新を常に反映。オフラインのみキャッシュ）
-  if (/\/(dict|blocks_all|block_class_all|rel_defs|form_dict|names_ja|blocktex)\.json$/.test(new URL(req.url).pathname)) {
+  if (/\/(dict|blocks_all|block_class_all|rel_defs|form_dict|names_ja|blocktex|blockatlas)\.json$/.test(new URL(req.url).pathname)) {
     e.respondWith(
       fetch(new Request(req.url, {cache: 'no-store'})).then((res) => {
         const copy = res.clone();

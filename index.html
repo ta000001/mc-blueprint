@@ -267,7 +267,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
     <button id="b-place" aria-pressed="false">置く</button>
     <button id="b-break" aria-pressed="false">壊す</button>
   </div>
-  <div id="space"><div id="inspect"></div><div class="vtoggles"><button class="vtoggle" id="b-hl" aria-pressed="false">強調</button><button class="vtoggle" id="b-label" aria-pressed="false">ラベル</button></div><div class="vpick"><button class="vbtn" id="b-pick" aria-label="スポイト（選択ブロックを反映）" title="選択中ブロックの form/プロパティ/slot をボタンへ反映" disabled><svg viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg></button></div><div class="vbottom"><button class="vbtn" id="b-undo" aria-label="元に戻す">↶</button><button class="vbtn" id="b-redo" aria-label="進む" disabled>↷</button></div></div>
+  <div id="space"><div id="inspect"></div><div class="vtoggles"><button class="vtoggle" id="b-hl" aria-pressed="false">強調</button><button class="vtoggle" id="b-label" aria-pressed="false">ラベル</button><button class="vtoggle" id="b-tex" aria-pressed="false">画像</button></div><div class="vpick"><button class="vbtn" id="b-pick" aria-label="スポイト（選択ブロックを反映）" title="選択中ブロックの form/プロパティ/slot をボタンへ反映" disabled><svg viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg></button></div><div class="vbottom"><button class="vbtn" id="b-undo" aria-label="元に戻す">↶</button><button class="vbtn" id="b-redo" aria-label="進む" disabled>↷</button></div></div>
   <div class="slider"><span class="y" id="y3">H00</span><input id="plane" type="range" min="0" max="15" value="0" aria-label="作業面の高さ"></div>
   <div class="bar">
     <button class="btn" id="b-down">▼ 下の層</button>
@@ -449,7 +449,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.14';
+const APP_VERSION = '5.15';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -580,7 +580,7 @@ const S = {
   dims:{x:16,y:16,z:16}, vox:new Map(), layer:0, mode:'info', tool:'draw', role:'FULLBLOCK_1',
   shape:'fullblock', other:'DOOR', raw:'stone', roleCount:{},
   props:{facing:'FRONT', half:'bottom', type:'bottom', axis:'VERTICAL', hinge:'left', open:'false', hanging:'false', face:'wall'},
-  view:'space', jsonMode:'blocks', cell:20, hist:[], redo:[], manualZoom:false, dirs:{place:null,palette:null,structure:null}, files:{place:null,palette:null,structure:null}, labels:false, hlForm:false,
+  view:'space', jsonMode:'blocks', cell:20, hist:[], redo:[], manualZoom:false, dirs:{place:null,palette:null,structure:null}, files:{place:null,palette:null,structure:null}, labels:false, hlForm:false, texView:false,
   top:'place', pal:{map:{}}, aliases:{}, plane:'WD', lay:{x:0,z:0}, inspect:null, clip:null, clipMode:null, clipLayer:0, clipPlane:null, sel:null, cellClip:null
 };
 const cur = ()=> S.shape==='raw'
@@ -903,6 +903,7 @@ function makeInst(arr, material){   // プレビュー用（full box・単色 ma
   im.instanceMatrix.needsUpdate=true; return im;
 }
 function makeInstShape(items, geometry, material){
+  if(material.userData.atlas) return makeAtlasInst(items, geometry, material);
   const im=new THREE.InstancedMesh(geometry,material,Math.max(1,items.length));
   im.count=items.length;
   const m=new THREE.Matrix4(), q=new THREE.Quaternion(), pos=new THREE.Vector3(),
@@ -915,6 +916,92 @@ function makeInstShape(items, geometry, material){
   im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
   im.userData.items=items; return im;
 }
+/* ---- 画像表示（アトラス）: MOD /abtest exportatlas → sync の blockatlas.png/json。トグル「画像」で役割色表示と切替 ----
+   1枚のアトラス＋インスタンス毎の6面タイル番号をシェーダで引く＝draw call は色表示と同数。
+   面は既定 state のモデル（north=facing 側）。ジオメトリ局所系は -z=facing=north / +x=east（MC と同じ右手系）なので
+   meshAngle の回転にそのまま乗る。UV は局所座標から面ごとに投影（部分形状でも潰れない・ドア等2マス高は繰り返し）。 */
+let ATLAS = null;               // {version, cols, rows, tile, byBlock, tex, mats}
+const ATLAS_SFX = '#T';         // syncVox のグループキー接尾辞（画像表示の対象）
+const AXIS_I = {VERTICAL:0, WIDTH:1, DEPTH:2};
+const texOn = ()=> !!(S.texView && ATLAS);
+function atlasRow(v){   // 画像表示の対象なら atlas の行（block id: raw=直指定 / slot=palette の mat から）
+  if(!texOn()) return null;
+  const id = v.s==='raw' ? v.raw : matKey(formOf(v), (S.pal&&S.pal.map&&S.pal.map[v.r])||'');
+  return (id && ATLAS.byBlock[id]) || null;
+}
+async function loadAtlas(){
+  try{
+    const r = await fetch('./blockatlas.json?v='+APP_VERSION, {cache:'no-cache'});
+    if(!r.ok) return;
+    const j = await r.json(), byBlock = {};
+    for(const b of (j.blocks||[])) byBlock[b.block] = b;
+    const tex = await new Promise((res,rej)=> new THREE.TextureLoader().load('./blockatlas.png?v='+encodeURIComponent(j.version||APP_VERSION), res, undefined, rej));
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+    ATLAS = {version:j.version, cols:j.cols, rows:j.rows, tile:j.tile||16, byBlock, tex, mats:new Map()};
+    fillVer(); if(S.texView) syncVox();
+  }catch(e){ console.warn('blockatlas', e); }
+}
+function atlasShader(shader){   // MeshLambertMaterial の map 参照を「面→タイル→アトラス UV」に差し替え
+  shader.uniforms.uAtlas = {value: new THREE.Vector3(ATLAS.cols, ATLAS.rows, ATLAS.tile)};
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+attribute vec3 aTileA; attribute vec3 aTileB; attribute vec4 aTint; attribute float aAxis;
+varying vec3 vLP; varying vec3 vLN; varying vec3 vTA; varying vec3 vTB; varying vec4 vTint;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+vLP = position; vLN = normal;
+if(aAxis > 1.5){ vLP = vec3(position.x, position.z, -position.y); vLN = vec3(normal.x, normal.z, -normal.y); }       // DEPTH(z)軸→モデル y
+else if(aAxis > 0.5){ vLP = vec3(-position.y, position.x, position.z); vLN = vec3(-normal.y, normal.x, normal.z); }  // WIDTH(x)軸→モデル y
+vTA = aTileA; vTB = aTileB; vTint = aTint;`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+uniform vec3 uAtlas;
+varying vec3 vLP; varying vec3 vLN; varying vec3 vTA; varying vec3 vTB; varying vec4 vTint;`)
+    .replace('#include <map_fragment>', `{
+  vec3 an = abs(vLN), t = vLP + 0.5; float face; vec2 c;   // face: 0 down,1 up,2 north,3 south,4 west,5 east
+  if(an.y >= an.x && an.y >= an.z){ if(vLN.y > 0.0){ face = 1.0; c = vec2(t.x, 1.0 - t.z); } else { face = 0.0; c = vec2(t.x, t.z); } }
+  else if(an.x >= an.z){ if(vLN.x > 0.0){ face = 5.0; c = vec2(1.0 - t.z, t.y); } else { face = 4.0; c = vec2(t.z, t.y); } }
+  else { if(vLN.z > 0.0){ face = 3.0; c = vec2(t.x, t.y); } else { face = 2.0; c = vec2(1.0 - t.x, t.y); } }
+  c -= step(1.0001, c);                                                   // 2マス高（ドア）は繰り返し
+  float e = 0.5 / uAtlas.z; c = clamp(c, e, 1.0 - e);                     // タイル境界のにじみ防止
+  float idx = face < 0.5 ? vTA.x : face < 1.5 ? vTA.y : face < 2.5 ? vTA.z : face < 3.5 ? vTB.x : face < 4.5 ? vTB.y : vTB.z;
+  float row = floor((idx + 0.5) / uAtlas.x), col = idx - row * uAtlas.x;
+  vec4 texelColor = texture2D(map, vec2((col + c.x) / uAtlas.x, 1.0 - (row + 1.0 - c.y) / uAtlas.y));
+  texelColor = mapTexelToLinear(texelColor);
+  if(mod(floor((vTint.w + 0.5) / exp2(face)), 2.0) > 0.5) texelColor.rgb *= vTint.rgb;   // 着色面（葉・草など。tm の bit face）
+  diffuseColor *= texelColor;
+}`);
+}
+function atlasMat(base){   // 役割色の材質（mat/ghostMat/dimMat/ghostDimMat）ごとに画像版をキャッシュ
+  let m = ATLAS.mats.get(base); if(m) return m;
+  m = base.clone(); m.map = ATLAS.tex; m.onBeforeCompile = atlasShader; m.userData = {atlas:true};
+  if(!base.transparent) m.alphaTest = 0.5;   // 抜き（ガラス・葉・ドア等）
+  ATLAS.mats.set(base, m); return m;
+}
+function makeAtlasInst(items, geometry, material){   // 共有ジオメトリの複製に、インスタンス毎の面タイルを載せる（破棄は複製だけ＝共有側に影響しない）
+  const g = geometry.clone();
+  const n = Math.max(1,items.length), tA = new Float32Array(n*3), tB = new Float32Array(n*3), tint = new Float32Array(n*4), ax = new Float32Array(n);
+  const col = new THREE.Color();
+  items.forEach((o,i)=>{ const row = atlasRow(o.v), f = row.f;
+    tA[i*3]=f[0]; tA[i*3+1]=f[1]; tA[i*3+2]=f[2]; tB[i*3]=f[3]; tB[i*3+1]=f[4]; tB[i*3+2]=f[5];
+    if(row.tint){ col.set(row.tint); tint[i*4]=col.r; tint[i*4+1]=col.g; tint[i*4+2]=col.b; tint[i*4+3]=row.tm||0; }
+    ax[i] = AXIS_I[o.v.ax]||0; });
+  g.setAttribute('aTileA', new THREE.InstancedBufferAttribute(tA,3));
+  g.setAttribute('aTileB', new THREE.InstancedBufferAttribute(tB,3));
+  g.setAttribute('aTint',  new THREE.InstancedBufferAttribute(tint,4));
+  g.setAttribute('aAxis',  new THREE.InstancedBufferAttribute(ax,1));
+  const im = new THREE.InstancedMesh(g, material, n); im.count = items.length;
+  const m=new THREE.Matrix4(), q=new THREE.Quaternion(), pos=new THREE.Vector3(), scl=new THREE.Vector3(1,1,1), up=new THREE.Vector3(0,1,0);
+  items.forEach((o,i)=>{ pos.set(o.p[0]+.5,o.p[1]+.5,o.p[2]+.5);
+    const fac = o.v.s==='raw' ? blockProps(o.v.raw).some(pr=>pr.name==='facing') : !!(FORM_PROPS[formOf(o.v)]||{}).facing;
+    const rot = fac ? meshAngle(o.v.f) : 0;   // makeInstShape と同じ回転＋raw も facing を持つブロックなら回す（画像では向き×を重ねないため）
+    q.setFromAxisAngle(up,rot); m.compose(pos,q,scl); im.setMatrixAt(i,m); });
+  im.instanceMatrix.needsUpdate = true;
+  im.userData.items = items; im.userData.ownGeo = true; return im;
+}
+function setTex(v){   // トグル「画像」（3D のみ）。アトラス未同期なら切り替えない
+  if(v && !ATLAS){ status('画像アトラスがありません（MOD で /abtest exportatlas → sync）'); v=false; }
+  S.texView = v; const b=$('#b-tex'); if(b) b.setAttribute('aria-pressed', v);
+  syncVox(); }
 function makeOutline(cells, material){   // 各セルの単位立方体エッジをまとめた1本の LineSegments
   const stride=EDGE_POS.length, arr=new Float32Array(stride*cells.length);
   cells.forEach((p,i)=>{ const ox=p[0]+0.5, oy=p[1]+0.5, oz=p[2]+0.5, base=stride*i;
@@ -1023,12 +1110,13 @@ function makeOriginAxisLabels(){   // 原点(0,0,0)=手前下左 の各軸端に
 }
 function syncVox(){
   editMeshes.forEach(m=>scene.remove(m)); ghostMeshes.forEach(m=>scene.remove(m));
+  editMeshes.concat(ghostMeshes).forEach(m=>{ if(m.userData.ownGeo) m.geometry.dispose(); });   // 画像表示の器（インスタンス属性）
   outlineMeshes.forEach(m=>{ scene.remove(m); m.geometry.dispose(); });
   labelMeshes.forEach(m=>scene.remove(m));
   editMeshes=[]; ghostMeshes=[]; outlineMeshes=[]; labelMeshes=[];
   const hl=S.hlForm;   // 選択 form×slot を強調・他を減光
   const below={}, above={}, belowDim={}, aboveDim={}, belowCells=[], aboveCells=[], belowTrap=[], aboveTrap=[], belowFull=[], aboveFull=[], labelSet=[];
-  S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), gk=geoKey(v), up=p[1]>S.layer;
+  S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), tex=!!atlasRow(v), gk=geoKey(v)+(tex?ATLAS_SFX:''), up=p[1]>S.layer;
     labelSet.push({p,v});   // ラベルは作業面の上下に関わらず全ブロック対象
     const match = !hl || hlMatch(v);
     if(!match){ (up?aboveDim:belowDim)[gk] ??= []; (up?aboveDim:belowDim)[gk].push({p,v}); return; }   // 非該当は減光メッシュのみ（枠/詳細なし）
@@ -1036,13 +1124,13 @@ function syncVox(){
     (solid?below:above)[gk] ??= []; (solid?below:above)[gk].push({p,v});
     (solid?belowCells:aboveCells).push(p);
     if(v.s==='trapdoor') (solid?belowTrap:aboveTrap).push({p,v});
-    if(v.s==='fullblock'||v.s==='raw') (solid?belowFull:aboveFull).push({p,v}); });   // raw も cube＝向き×/軸オーバーレイ対象
+    if((v.s==='fullblock'||v.s==='raw') && !tex) (solid?belowFull:aboveFull).push({p,v}); });   // raw も cube＝向き×/軸オーバーレイ対象（画像表示は絵で見えるので重ねない）
   if(S.labels){ makeLabels(labelSet).forEach(s=>{ scene.add(s); labelMeshes.push(s); });
     makeOriginAxisLabels().forEach(s=>{ scene.add(s); labelMeshes.push(s); }); }
-  for(const gk in below){ const im=makeInstShape(below[gk],geoFor(gk,below[gk][0].v),mat); scene.add(im); editMeshes.push(im); }
-  for(const gk in above){ const im=makeInstShape(above[gk],geoFor(gk,above[gk][0].v),ghostMat); scene.add(im); ghostMeshes.push(im); }
-  for(const gk in belowDim){ const im=makeInstShape(belowDim[gk],geoFor(gk,belowDim[gk][0].v),dimMat); scene.add(im); ghostMeshes.push(im); }
-  for(const gk in aboveDim){ const im=makeInstShape(aboveDim[gk],geoFor(gk,aboveDim[gk][0].v),ghostDimMat); scene.add(im); ghostMeshes.push(im); }
+  for(const gk in below){ const im=makeInstShape(below[gk],geoFor(gk.replace(ATLAS_SFX,''),below[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(mat):mat); scene.add(im); editMeshes.push(im); }
+  for(const gk in above){ const im=makeInstShape(above[gk],geoFor(gk.replace(ATLAS_SFX,''),above[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(ghostMat):ghostMat); scene.add(im); ghostMeshes.push(im); }
+  for(const gk in belowDim){ const im=makeInstShape(belowDim[gk],geoFor(gk.replace(ATLAS_SFX,''),belowDim[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(dimMat):dimMat); scene.add(im); ghostMeshes.push(im); }
+  for(const gk in aboveDim){ const im=makeInstShape(aboveDim[gk],geoFor(gk.replace(ATLAS_SFX,''),aboveDim[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(ghostDimMat):ghostDimMat); scene.add(im); ghostMeshes.push(im); }
   if(S.mode==='info' && S.inspect && S.vox.has(S.inspect)){ const ip=S.inspect.split(',').map(Number);   // 選択モード：起点ブロックを強調枠
     const o=makeOutline([ip],inspectMat); scene.add(o); outlineMeshes.push(o); }
   if(S.mode==='info' && S.sel && S.sel.plane==='WD'){   // 選択範囲（作業面 WD 上・立体は範囲内の全層を枠表示）
@@ -1519,6 +1607,7 @@ function setHl(v){ S.hlForm=v;   // 選択中 form×slot を強調・他を減�
   syncVox(); if(S.view==='plan') renderGrid(); }
 $('#b-hl').onclick = ()=>setHl(!S.hlForm);
 $('#pl-hl').onclick = ()=>setHl(!S.hlForm);
+$('#b-tex').onclick = ()=>setTex(!S.texView);
 $('#b-undo').onclick = undo;
 $('#b-redo').onclick = redo;
 $('#b-clear').onclick = ()=>{ pushHist(); S.vox=new Map(); changed(); renderGrid(); renderSpine(); };
@@ -1553,8 +1642,9 @@ const HELP_HTML = {
   </div>
   ${HELP_BLOCK}
   <div class="hgrp">
-    <div class="hrow"><b>強調 / ラベル</b>（描画エリア右上のトグル）</div>
+    <div class="hrow"><b>強調 / ラベル / 画像</b>（描画エリア右上のトグル）</div>
     <div class="hrow">・<b>強調</b> ＝ 選択中 form を強調・他を減光。<b>ラベル</b> ＝ others の form 名を表示。</div>
+    <div class="hrow">・<b>画像</b> ＝ 3D をブロックのテクスチャ表示に切替（palette で mat 割当済みの slot と raw が対象・未割当は役割色のまま）。</div>
   </div>
   <div class="hgrp">
     <div class="hrow"><b>reset</b>（すべて消去）＝ 全ブロックを削除。</div>
@@ -2229,6 +2319,7 @@ function setTop(mode){ S.top=mode;
   $('#m-place').setAttribute('aria-pressed', mode==='place');
   $('#m-palette').setAttribute('aria-pressed', mode==='palette');
   if(mode==='palette'){ palSyncFromVox(); renderPalList(); }
+  else if(texOn()) syncVox();   // palette の mat 割当変更を画像表示へ反映
 }
 $('#m-place').onclick=()=>setTop('place');
 $('#m-palette').onclick=()=>setTop('palette');
@@ -2591,7 +2682,8 @@ function fillVer(){ $('#vmodal-body').innerHTML =                     // ? バ�
   '<div class="vrow">blocks_all v'+(BLOCKS_ALL_VERSION??'?')+'</div>'+
     '<div class="vrow">block_class_all v'+(BLOCK_CLASS_VERSION??'?')+'</div>'+
     '<div class="vrow">rel_defs v'+(REL_DEFS_VERSION??'?')+'</div>'+
-  '<div class="vrow">blocktex v'+(BLOCKTEX_VERSION??'?')+'</div>'; }
+  '<div class="vrow">blocktex v'+(BLOCKTEX_VERSION??'?')+'</div>'+
+  '<div class="vrow">blockatlas v'+((ATLAS&&ATLAS.version)??'?')+'</div>'; }
 fillVer();
 $('#ver').onclick = ()=> $('#vmodal').classList.add('on');
 $('#vmodal').onclick = e=>{ if(e.target.id==='vmodal') $('#vmodal').classList.remove('on'); };  // 背景タップで閉じる
@@ -2605,6 +2697,7 @@ loadDict().then(()=>{
   fillVer();
   syncVox();
   $('#tot').textContent=S.vox.size; setLayer(0); setView('space'); setMode('info'); renderRoles(); renderShapeBar();
+  loadAtlas();
 }).catch(err=>{ console.error(err); status('dict.json を読み込めません（初回はオンライン必須）'); });
 
 updateDirLabels();

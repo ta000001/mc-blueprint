@@ -65,4 +65,15 @@ if (Test-Path $texSrc) {
     Write-Host "skip blocktex (run /abtest exporttex in-game to generate)"
 }
 
+# Optional: 3D texture view atlas (data/master/block/blockatlas/atlas.png + atlas.json)
+#   -> ./blockatlas.png + ./blockatlas.json. Generated in-game by /abtest exportatlas.
+$atlasSrc = Join-Path $src "blockatlas"
+if ((Test-Path (Join-Path $atlasSrc "atlas.json")) -and (Test-Path (Join-Path $atlasSrc "atlas.png"))) {
+    Copy-Item (Join-Path $atlasSrc "atlas.png") (Join-Path $PSScriptRoot "blockatlas.png") -Force
+    Copy-Item (Join-Path $atlasSrc "atlas.json") (Join-Path $PSScriptRoot "blockatlas.json") -Force
+    Write-Host "synced blockatlas.png + blockatlas.json  <-  $atlasSrc"
+} else {
+    Write-Host "skip blockatlas (run /abtest exportatlas in-game to generate)"
+}
+
 Write-Host "done. index.html fetches ./dict.json at startup. Check the version display."
