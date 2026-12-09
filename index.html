@@ -449,7 +449,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.15';
+const APP_VERSION = '5.16';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -2319,7 +2319,6 @@ function setTop(mode){ S.top=mode;
   $('#m-place').setAttribute('aria-pressed', mode==='place');
   $('#m-palette').setAttribute('aria-pressed', mode==='palette');
   if(mode==='palette'){ palSyncFromVox(); renderPalList(); }
-  else if(texOn()) syncVox();   // palette の mat 割当変更を画像表示へ反映
 }
 $('#m-place').onclick=()=>setTop('place');
 $('#m-palette').onclick=()=>setTop('palette');
@@ -2483,6 +2482,7 @@ function setFilts(togId, wrapId, on){ const t=$('#'+togId), w=$('#'+wrapId); if(
 if($('#raw-filttog')) $('#raw-filttog').onclick=()=>setFilts('raw-filttog','raw-filts', !$('#raw-filts').classList.contains('on'));
 if($('#mat-filttog')) $('#mat-filttog').onclick=()=>setFilts('mat-filttog','mat-filts', !$('#mat-filts').classList.contains('on'));
 function renderPalList(){
+  if(texOn()) syncVox();   // palette(slot→mat)の変更を画像表示へ反映（palette を変える全経路がここを通る）
   const el=$('#pal-list'); if(!el) return; el.innerHTML='';
   const formRank=f=>{ const i=FORM_LIST.indexOf(f); return i<0?9999:i; };   // form_dict の並び順
   const slots=Object.keys(S.pal.map).sort((a,b)=>{ const fa=roleForm(a),fb=roleForm(b);
@@ -2615,7 +2615,7 @@ $('#pal-apply').onclick=()=>{   // テキスト編集を S.pal.map へ反映
     S.pal.map={}; for(const k in pal) if(pal[k]!=null) S.pal.map[k]=String(pal[k]);
     if(d && d.aliases && typeof d.aliases==='object') for(const slot in d.aliases){ if(d.aliases[slot]) S.aliases[slot]=String(d.aliases[slot]); }   // 別名も反映
     if(d && d.name) $('#pal-name').value=d.name;
-    renderRoles();
+    renderRoles(); renderPalList();
     status('palette JSON を反映しました（'+Object.keys(S.pal.map).length+' 件）');
   }catch(e){ status('JSON を解釈できません'); }
 };
