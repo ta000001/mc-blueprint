@@ -450,7 +450,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.17';
+const APP_VERSION = '5.18';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -637,7 +637,7 @@ function migrateFrameVox(v){
 }
 function save(){
   try{ localStorage.setItem('blueprint:current', JSON.stringify({
-    frame:2, dims:S.dims, name:$('#name').value, voxels:[...S.vox.entries()], role:S.role, roleCount:S.roleCount, aliases:S.aliases, pal:S.pal.map
+    frame:2, dims:S.dims, name:$('#name').value, voxels:[...S.vox.entries()], role:S.role, roleCount:S.roleCount, aliases:S.aliases, pal:S.pal.map, files:S.files
   })); }catch(e){}
 }
 function load(){
@@ -653,6 +653,7 @@ function load(){
     if(d.roleCount) S.roleCount = d.roleCount;
     if(d.aliases && typeof d.aliases==='object') S.aliases = d.aliases;
     if(d.pal && typeof d.pal==='object') S.pal.map = d.pal;   // palette(slot→mat)も復元（旧保存データは無し＝空のまま）
+    if(d.files && typeof d.files==='object') S.files = {place:null, palette:null, structure:null, ...d.files};   // 読み込んだファイル名も復元
     try{ const fs=new Set(Object.keys(S.roleCount)); S.vox.forEach(v=>fs.add(roleForm(norm(v).r))); fs.forEach(f=>{ if(f) cleanupRoles(f); }); }catch(_){}   // 読み込み時も未使用役割を整理（vox使用中の form も対象）
   }catch(e){}
 }
@@ -2586,7 +2587,7 @@ function setLoaded(kind, name){
   S.files[kind]=name;
   if(kind==='structure'){ S.files.place=null; S.files.palette=null; }
   else S.files.structure=null;   // place/palette を読むと structure(合成物)は無効
-  renderLoaded();
+  renderLoaded(); save();
 }
 function renderLoaded(){   // 各ボタン右にファイル名（無ければ空欄）
   const set=(id,v)=>{ const el=$(id); if(el) el.textContent=v||''; };
@@ -2711,7 +2712,7 @@ $('#ver').onclick = ()=> $('#vmodal').classList.add('on');
 $('#vmodal').onclick = e=>{ if(e.target.id==='vmodal') $('#vmodal').classList.remove('on'); };  // 背景タップで閉じる
 $('#pal-help').onclick = ()=> $('#pmodal').classList.add('on');
 $('#pmodal').onclick = e=>{ if(e.target.id==='pmodal') $('#pmodal').classList.remove('on'); };
-load();
+load(); renderLoaded();
 $('#dx').value=S.dims.x; $('#dy').value=S.dims.y; $('#dz').value=S.dims.z;
 $('#plane').max=S.dims.y-1; $('#ymax').textContent='/ '+(S.dims.y-1);
 initThree(); buildFloor(); buildOrigin(); buildPlane(); frameCamera();
