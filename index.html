@@ -429,7 +429,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
   <div class="ldrow"><button class="btn" id="pal-save">palette</button><span class="fnwrap"><input id="pal-name" value="palette-01" aria-label="palette の名前"><span class="ext">.json</span></span></div>
   <div class="ldrow"><button class="btn" id="pal-struct">structure</button><span class="fnwrap"><input id="struct-name" value="structure-01" aria-label="structure の名前"><span class="ext">.json</span></span></div>
   <div class="bar sep"><button class="btn" id="save-all" style="flex:1">一括保存（place + palette + structure）</button></div>
-  <div class="modnote">保存先フォルダは設定画面で指定できます（未指定の端末はダウンロード保存）。</div>
+  <div class="modnote">保存ダイアログは設定画面の保存先フォルダから開きます（非対応端末はダウンロード保存）。</div>
 </div></div>
 <div id="loadmodal"><div class="panel"><h3>読み込み</h3>
   <div class="ldgrp">
@@ -450,7 +450,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.18';
+const APP_VERSION = '5.19';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -1645,6 +1645,7 @@ const HELP_BLOCK = `<div class="hgrp">
 const HELP_SAVE = `<div class="hgrp">
     <div class="hrow"><b>保存 / 読込</b>（タイトル右の 保存 / 読込 アイコン）</div>
     <div class="hrow">・<b>place</b>＝形＋slot。<b>palette</b>＝slot→mat（別名も保存）。<b>structure</b>＝両者を合成した完成データ。</div>
+    <div class="hrow">・各ボタン ＝ 保存ダイアログ（初期名＝名前欄・開始＝保存先フォルダ）。非対応端末はダウンロード。</div>
     <div class="hrow">・一括保存 ＝ place + palette + structure をまとめて。対応端末は保存先フォルダへ同名上書き。</div>
   </div>`;
 const HELP_HTML = {
@@ -2238,7 +2239,7 @@ function updateDirLabels(){
   if(rows) rows.style.display = FS_OK ? '' : 'none';
   if(!FS_OK) return;
   for(const k of DIR_KINDS){ const el=$('#dirlabel-'+k); if(!el) continue; const h=S.dirs[k];
-    el.textContent = h ? (k+' → '+h.name+'/ に上書き保存') : (k+' → 未設定（ダウンロード）'); }
+    el.textContent = h ? (k+' → '+h.name+'/') : (k+' → 未設定'); }
 }
 async function pickDir(kind){
   if(!FS_OK){ status('この端末は保存先指定に非対応'); return; }
@@ -2254,7 +2255,17 @@ $('#s-dir-structure').onclick=()=>pickDir('structure');
 $('#s-open').onclick=()=>{ updateDirLabels(); $('#smodal').classList.add('on'); };   // タイトル横 ⚙
 $('#smodal').onclick=e=>{ if(e.target.id==='smodal') $('#smodal').classList.remove('on'); };
 
-async function saveFile(text, fname, okMsg, kind){   // kind の保存先フォルダがあれば同名上書き、無ければダウンロード
+const NAME_INPUT = {place:'#name', palette:'#pal-name', structure:'#struct-name'};   // 保存モーダルの名前欄
+async function saveFile(text, fname, okMsg, kind){   // 対応端末＝保存ピッカー（初期名=名前欄・開始=保存先フォルダ）。非対応は保存先フォルダへ同名上書き／ダウンロード
+  if(window.showSaveFilePicker){
+    try{ const opt={suggestedName:fname, types:[{description:'JSON',accept:{'application/json':['.json']}}], id:'bp-'+kind};   // id は読込ピッカーと共通（最後のフォルダを共有）
+      if(S.dirs[kind]) opt.startIn=S.dirs[kind];
+      const fh=await window.showSaveFilePicker(opt);
+      const w=await fh.createWritable(); await w.write(text); await w.close();
+      const inp=$(NAME_INPUT[kind]); if(inp){ inp.value=fh.name.replace(/\.json$/i,''); if(kind==='place') save(); }   // 保存した名前を名前欄へ
+      status((okMsg||'保存しました')+': '+fh.name); return;
+    }catch(e){ if(e && e.name==='AbortError') return; status('保存できません: '+((e&&e.message)||e)); return; }
+  }
   const h=S.dirs[kind];
   if(h){
     try{
