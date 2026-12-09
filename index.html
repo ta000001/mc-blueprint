@@ -168,6 +168,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 .cell[data-cz="1"]{border-bottom-color:var(--rule)}
 .cell[data-below="1"]{background:#1b2320;box-shadow:inset 0 0 0 1px var(--brass-dim)}
 .cell[data-dim="1"]{opacity:.24}
+.cell[data-tex="1"]{image-rendering:pixelated}
 .cell[data-on="1"]{background:var(--brass);box-shadow:inset -2px -2px 0 rgba(0,0,0,.22)}
 .cell[data-preview="draw"]{box-shadow:inset 0 0 0 2px var(--brass)!important;z-index:3}
 .cell[data-preview="break"]{box-shadow:inset 0 0 0 2px #c0533f!important;z-index:3}
@@ -307,7 +308,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
     <div class="gridbox">
       <div id="gridwrap"><div id="grid"></div></div>
       <div id="pinspect"></div>
-      <div class="vtoggles"><button class="vtoggle" id="pl-hl" aria-pressed="false">強調</button><button class="vtoggle" id="pl-label" aria-pressed="false">ラベル</button></div>
+      <div class="vtoggles"><button class="vtoggle" id="pl-hl" aria-pressed="false">強調</button><button class="vtoggle" id="pl-label" aria-pressed="false">ラベル</button><button class="vtoggle" id="pl-tex" aria-pressed="false">画像</button></div>
       <div class="vpick"><button class="vbtn" id="pm-pick" aria-label="スポイト（選択ブロックを反映）" title="選択中ブロックの form/プロパティ/slot をボタンへ反映" disabled><svg viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg></button></div>
       <div class="vbottom"><button class="vbtn" id="pl-undo" aria-label="元に戻す">↶</button><button class="vbtn" id="pl-redo" aria-label="進む" disabled>↷</button></div>
     </div>
@@ -449,7 +450,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.16';
+const APP_VERSION = '5.17';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -636,7 +637,7 @@ function migrateFrameVox(v){
 }
 function save(){
   try{ localStorage.setItem('blueprint:current', JSON.stringify({
-    frame:2, dims:S.dims, name:$('#name').value, voxels:[...S.vox.entries()], role:S.role, roleCount:S.roleCount, aliases:S.aliases
+    frame:2, dims:S.dims, name:$('#name').value, voxels:[...S.vox.entries()], role:S.role, roleCount:S.roleCount, aliases:S.aliases, pal:S.pal.map
   })); }catch(e){}
 }
 function load(){
@@ -651,6 +652,7 @@ function load(){
     if(d.role) S.role = d.role;
     if(d.roleCount) S.roleCount = d.roleCount;
     if(d.aliases && typeof d.aliases==='object') S.aliases = d.aliases;
+    if(d.pal && typeof d.pal==='object') S.pal.map = d.pal;   // palette(slot→mat)も復元（旧保存データは無し＝空のまま）
     try{ const fs=new Set(Object.keys(S.roleCount)); S.vox.forEach(v=>fs.add(roleForm(norm(v).r))); fs.forEach(f=>{ if(f) cleanupRoles(f); }); }catch(_){}   // 読み込み時も未使用役割を整理（vox使用中の form も対象）
   }catch(e){}
 }
@@ -935,10 +937,11 @@ async function loadAtlas(){
     if(!r.ok) return;
     const j = await r.json(), byBlock = {};
     for(const b of (j.blocks||[])) byBlock[b.block] = b;
-    const tex = await new Promise((res,rej)=> new THREE.TextureLoader().load('./blockatlas.png?v='+encodeURIComponent(j.version||APP_VERSION), res, undefined, rej));
+    const url = './blockatlas.png?v='+encodeURIComponent(j.version||APP_VERSION);
+    const tex = await new Promise((res,rej)=> new THREE.TextureLoader().load(url, res, undefined, rej));
     tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
-    ATLAS = {version:j.version, cols:j.cols, rows:j.rows, tile:j.tile||16, byBlock, tex, mats:new Map()};
-    fillVer(); if(S.texView) syncVox();
+    ATLAS = {version:j.version, cols:j.cols, rows:j.rows, tile:j.tile||16, byBlock, tex, url, mats:new Map()};
+    fillVer(); if(S.texView) texRefresh();
   }catch(e){ console.warn('blockatlas', e); }
 }
 function atlasShader(shader){   // MeshLambertMaterial の map 参照を「面→タイル→アトラス UV」に差し替え
@@ -971,6 +974,22 @@ varying vec3 vLP; varying vec3 vLN; varying vec3 vTA; varying vec3 vTB; varying 
   diffuseColor *= texelColor;
 }`);
 }
+const atlasFacing = (v)=> v.s==='raw' ? blockProps(v.raw).some(pr=>pr.name==='facing') : !!(FORM_PROPS[formOf(v)]||{}).facing;   // 画像表示で facing 回転するか（raw はブロック自身の properties）
+const VIEW_N = {WD:[0,1,0], WH:[0,0,-1], DH:[-1,0,0]};   // 2D 各平面で視点に向く面の法線（WD=上から / WH=正面から(+z を見る) / DH=横から(+x を見る)）
+function atlasFace(v, n){   // 世界法線 n の面 → モデル面番号（0 down,1 up,2 north,3 south,4 west,5 east）。シェーダと同じ回転・軸の逆変換
+  let [x,y,z]=n; const th = atlasFacing(v) ? -meshAngle(v.f) : 0, c=Math.cos(th), si=Math.sin(th);
+  [x,z] = [x*c + z*si, -x*si + z*c];
+  const a = AXIS_I[v.ax]||0; if(a===2) [x,y,z]=[x,z,-y]; else if(a===1) [x,y,z]=[-y,x,z];
+  const ax=Math.abs(x), ay=Math.abs(y), az=Math.abs(z);
+  return (ay>=ax && ay>=az) ? (y>0?1:0) : (ax>=az) ? (x>0?5:4) : (z>0?3:2);
+}
+function atlasCss(val, plane){   // 2D セルの背景（アトラスを CSS スプライトで切り出し・着色面は multiply）。対象外は null
+  const v=norm(val), row=atlasRow(v); if(!row) return null;
+  const fi=atlasFace(v, VIEW_N[plane]), idx=row.f[fi], cs=S.cell, cx=idx%ATLAS.cols, cy=Math.floor(idx/ATLAS.cols);
+  const tint = row.tint && ((row.tm||0)>>fi)&1 ? row.tint : '';
+  return {bg:(tint||'#131c1e')+' url("'+ATLAS.url+'") '+(-cx*cs)+'px '+(-cy*cs)+'px / '+(ATLAS.cols*cs)+'px '+(ATLAS.rows*cs)+'px no-repeat', blend:tint?'multiply':''};
+}
+function texRefresh(){ syncVox(); if(S.view==='plan') renderGrid(); }   // 画像表示の再描画（3D/2D）
 function atlasMat(base){   // 役割色の材質（mat/ghostMat/dimMat/ghostDimMat）ごとに画像版をキャッシュ
   let m = ATLAS.mats.get(base); if(m) return m;
   m = base.clone(); m.map = ATLAS.tex; m.onBeforeCompile = atlasShader; m.userData = {atlas:true};
@@ -992,16 +1011,15 @@ function makeAtlasInst(items, geometry, material){   // 共有ジオメトリの
   const im = new THREE.InstancedMesh(g, material, n); im.count = items.length;
   const m=new THREE.Matrix4(), q=new THREE.Quaternion(), pos=new THREE.Vector3(), scl=new THREE.Vector3(1,1,1), up=new THREE.Vector3(0,1,0);
   items.forEach((o,i)=>{ pos.set(o.p[0]+.5,o.p[1]+.5,o.p[2]+.5);
-    const fac = o.v.s==='raw' ? blockProps(o.v.raw).some(pr=>pr.name==='facing') : !!(FORM_PROPS[formOf(o.v)]||{}).facing;
-    const rot = fac ? meshAngle(o.v.f) : 0;   // makeInstShape と同じ回転＋raw も facing を持つブロックなら回す（画像では向き×を重ねないため）
+    const rot = atlasFacing(o.v) ? meshAngle(o.v.f) : 0;   // makeInstShape と同じ回転＋raw も facing を持つブロックなら回す（画像では向き×を重ねないため）
     q.setFromAxisAngle(up,rot); m.compose(pos,q,scl); im.setMatrixAt(i,m); });
   im.instanceMatrix.needsUpdate = true;
   im.userData.items = items; im.userData.ownGeo = true; return im;
 }
-function setTex(v){   // トグル「画像」（3D のみ）。アトラス未同期なら切り替えない
+function setTex(v){   // トグル「画像」（3D/2D 共通）。アトラス未同期なら切り替えない
   if(v && !ATLAS){ status('画像アトラスがありません（MOD で /abtest exportatlas → sync）'); v=false; }
-  S.texView = v; const b=$('#b-tex'); if(b) b.setAttribute('aria-pressed', v);
-  syncVox(); }
+  S.texView = v; ['#b-tex','#pl-tex'].forEach(id=>{ const b=$(id); if(b) b.setAttribute('aria-pressed', v); });
+  texRefresh(); }
 function makeOutline(cells, material){   // 各セルの単位立方体エッジをまとめた1本の LineSegments
   const stride=EDGE_POS.length, arr=new Float32Array(stride*cells.length);
   cells.forEach((p,i)=>{ const ox=p[0]+0.5, oy=p[1]+0.5, oz=p[2]+0.5, base=stride*i;
@@ -1391,7 +1409,9 @@ function renderGrid(){
     c.className='cell'; c.dataset.x=hh; c.dataset.z=vv;       // x=横index h, z=縦index v
     const key=planeKeyAt(hh,vv,layer), v=S.vox.get(key);
     c.dataset.on = v?1:0;
-    if(v) c.style.background = v.s==='raw' ? '#9a8f7a' : roleHex(v.r);   // 役割色でセル表示（raw は固定色）
+    const tx = v && texOn() ? atlasCss(v, S.plane) : null;   // 画像表示（対象外は役割色）
+    if(tx){ c.style.background = tx.bg; if(tx.blend) c.style.backgroundBlendMode = tx.blend; c.dataset.tex = 1; }
+    else if(v) c.style.background = v.s==='raw' ? '#9a8f7a' : roleHex(v.r);   // 役割色でセル表示（raw は固定色）
     if(S.mode==='info' && S.inspect===key) c.dataset.inspect=1;   // 選択の起点セル（情報表示元）
     if(inR(selR,hh,vv)) c.dataset.sel=1;                          // 選択範囲
     if(inR(srcR,hh,vv)) c.dataset.clipsrc=cc.mode;                // 切取/コピー元
@@ -1608,6 +1628,7 @@ function setHl(v){ S.hlForm=v;   // 選択中 form×slot を強調・他を減�
 $('#b-hl').onclick = ()=>setHl(!S.hlForm);
 $('#pl-hl').onclick = ()=>setHl(!S.hlForm);
 $('#b-tex').onclick = ()=>setTex(!S.texView);
+$('#pl-tex').onclick = ()=>setTex(!S.texView);
 $('#b-undo').onclick = undo;
 $('#b-redo').onclick = redo;
 $('#b-clear').onclick = ()=>{ pushHist(); S.vox=new Map(); changed(); renderGrid(); renderSpine(); };
@@ -1644,7 +1665,7 @@ const HELP_HTML = {
   <div class="hgrp">
     <div class="hrow"><b>強調 / ラベル / 画像</b>（描画エリア右上のトグル）</div>
     <div class="hrow">・<b>強調</b> ＝ 選択中 form を強調・他を減光。<b>ラベル</b> ＝ others の form 名を表示。</div>
-    <div class="hrow">・<b>画像</b> ＝ 3D をブロックのテクスチャ表示に切替（palette で mat 割当済みの slot と raw が対象・未割当は役割色のまま）。</div>
+    <div class="hrow">・<b>画像</b> ＝ 3D/2D をブロックのテクスチャ表示に切替（palette で mat 割当済みの slot と raw が対象・未割当は役割色のまま）。</div>
   </div>
   <div class="hgrp">
     <div class="hrow"><b>reset</b>（すべて消去）＝ 全ブロックを削除。</div>
@@ -1671,8 +1692,9 @@ const HELP_HTML = {
   </div>
   ${HELP_BLOCK}
   <div class="hgrp">
-    <div class="hrow"><b>色・ラベル</b>（描画エリア右上のトグル）</div>
+    <div class="hrow"><b>色・ラベル・画像</b>（描画エリア右上のトグル）</div>
     <div class="hrow">・色 ＝ 役割(slot)。<b>ラベル</b> ON で form 名(others / slab / stairs / trapdoor)を表示。</div>
+    <div class="hrow">・<b>画像</b> ON でテクスチャ表示（視点側の面・palette で mat 割当済みの slot と raw が対象）。</div>
   </div>
   <div class="hgrp">
     <div class="hrow"><b>reset</b>（すべて消去）＝ 全ブロックを削除。</div>
@@ -2482,7 +2504,7 @@ function setFilts(togId, wrapId, on){ const t=$('#'+togId), w=$('#'+wrapId); if(
 if($('#raw-filttog')) $('#raw-filttog').onclick=()=>setFilts('raw-filttog','raw-filts', !$('#raw-filts').classList.contains('on'));
 if($('#mat-filttog')) $('#mat-filttog').onclick=()=>setFilts('mat-filttog','mat-filts', !$('#mat-filts').classList.contains('on'));
 function renderPalList(){
-  if(texOn()) syncVox();   // palette(slot→mat)の変更を画像表示へ反映（palette を変える全経路がここを通る）
+  save(); if(texOn()) texRefresh();   // palette(slot→mat)の変更を保存・画像表示へ反映（palette を変える全経路がここを通る）
   const el=$('#pal-list'); if(!el) return; el.innerHTML='';
   const formRank=f=>{ const i=FORM_LIST.indexOf(f); return i<0?9999:i; };   // form_dict の並び順
   const slots=Object.keys(S.pal.map).sort((a,b)=>{ const fa=roleForm(a),fb=roleForm(b);
