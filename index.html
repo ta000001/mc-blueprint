@@ -450,7 +450,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.19';
+const APP_VERSION = '5.20';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -1646,7 +1646,7 @@ const HELP_SAVE = `<div class="hgrp">
     <div class="hrow"><b>保存 / 読込</b>（タイトル右の 保存 / 読込 アイコン）</div>
     <div class="hrow">・<b>place</b>＝形＋slot。<b>palette</b>＝slot→mat（別名も保存）。<b>structure</b>＝両者を合成した完成データ。</div>
     <div class="hrow">・各ボタン ＝ 保存ダイアログ（初期名＝名前欄・開始＝保存先フォルダ）。非対応端末はダウンロード。</div>
-    <div class="hrow">・一括保存 ＝ place + palette + structure をまとめて。対応端末は保存先フォルダへ同名上書き。</div>
+    <div class="hrow">・一括保存 ＝ place + palette + structure をまとめて。対応端末は保存先フォルダへ同名上書き。iPhone/iPad では表示されません（同名ファイルが上書きされず別名で保存されるため）。</div>
   </div>`;
 const HELP_HTML = {
   space:`<div class="hgrp">
@@ -2216,6 +2216,7 @@ $('#j-copy').onclick=async()=>{
 };
 /* ---------- 保存先（File System Access API・IndexedDB でフォルダを記憶） ---------- */
 const FS_OK = !!(window.showDirectoryPicker);
+const IS_IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);   // iPhone/iPad（iPadOS は Mac を名乗るのでタッチで判定）
 function idb(mode, fn){
   return new Promise((res,rej)=>{
     const r=indexedDB.open('bp',1);
@@ -2681,7 +2682,7 @@ $('#pal-struct').onclick=saveStructure;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function downloadText(text, fname){ const b=new Blob([text],{type:'application/json'}); const a=document.createElement('a');
   a.href=URL.createObjectURL(b); a.download=fname; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
-async function saveAll(){   // place + palette (+ structure) を一括保存。iOS 等ダウンロード端末は Web Share でまとめて
+async function saveAll(){ if(IS_IOS) return;   // place + palette (+ structure) を一括保存。iOS 等ダウンロード端末は Web Share でまとめて
   const items=[
     {text:buildJson('blocks'), fname:($('#name').value||'blueprint')+'.json', kind:'place'},
     {text:palJsonText(),       fname:($('#pal-name').value||'palette')+'.json', kind:'palette'},
@@ -2708,6 +2709,7 @@ async function saveAll(){   // place + palette (+ structure) を一括保存。i
   status('一括保存しました（'+dl.length+'ファイル・ダウンロード）');
 }
 $('#save-all').onclick=saveAll;
+if(IS_IOS) $('#save-all').parentElement.style.display='none';   // iOS は共有シート保存で同名が別名になる（上書き不可）
 
 /* ---------- boot ---------- */
 function fillVer(){ $('#vmodal-body').innerHTML =                     // ? バッジ→モーダルで各版を縦表示
