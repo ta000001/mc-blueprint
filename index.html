@@ -139,10 +139,10 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
   40%{transform:scale(1.14);color:var(--brass);border-color:var(--brass);box-shadow:0 0 11px 3px rgba(212,169,60,.55)}
   100%{transform:scale(1);box-shadow:0 0 0 0 rgba(212,169,60,0)}
 }
-#inspect,#pinspect{position:absolute;left:10px;top:10px;max-width:calc(100% - 20px);font-size:11px;color:var(--brass);
+#inspect,#pinspect,#pvinspect{position:absolute;left:10px;top:10px;max-width:calc(100% - 20px);font-size:11px;color:var(--brass);
   display:none;font-family:ui-monospace,monospace;pointer-events:none;z-index:6;text-align:left;line-height:1.5;
   text-shadow:0 1px 3px rgba(0,0,0,0.95)}
-#inspect.on,#pinspect.on{display:block}
+#inspect.on,#pinspect.on,#pvinspect.on{display:block}
 .slider{display:flex;align-items:center;gap:8px;margin-top:10px}
 .slider input{flex:1;accent-color:#D4A93C;height:26px}
 .y{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;font-size:22px;line-height:1;color:var(--brass)}
@@ -366,7 +366,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
     <button id="pv-json" aria-selected="false">JSON</button>
   </div>
   <section id="pv-list-sec">
-    <div id="pal-space"><div class="vtoggles"><button class="vtoggle" id="pv-tex" aria-pressed="false">画像</button></div><div class="vbottom"><button class="vbtn" id="pv-fit" aria-label="視点をリセット">⟲</button></div></div>
+    <div id="pal-space"><div id="pvinspect"></div><div class="vtoggles"><button class="vtoggle" id="pv-label" aria-pressed="false">ラベル</button><button class="vtoggle" id="pv-tex" aria-pressed="false">画像</button></div><div class="vbottom"><button class="vbtn" id="pv-fit" aria-label="視点をリセット">⟲</button></div></div>
     <p class="palhelp"><span class="ver" id="pal-help" role="button" tabindex="0" aria-label="使い方">?</span></p>
     <div id="pal-list"></div>
   </section>
@@ -403,7 +403,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
     <div class="hrow">・place 読込でスロットが form 別に並ぶ。palette 読込で既存の割当を復元（place に無い slot は無視）。</div>
     <div class="hrow">・structure 保存 ＝ place＋palette を合成（slot→mat 解決）。</div>
     <div class="hrow">・structure 読込 ＝ place＋palette へ分解（form 毎に mat を FORM_n へ採番）。</div>
-    <div class="hrow">・一覧の上の3D ＝ 3D タブと同じ表示（全層ソリッド・編集不可）。「画像」ON で mat の変更が即座に反映される。回転/移動/拡大は 3D タブと同じ操作。</div>
+    <div class="hrow">・一覧の上の3D ＝ 3D タブと同じ表示（全層ソリッド・編集不可）。「画像」ON で mat の変更が即座に反映される。回転/移動/拡大は 3D タブと同じ操作。「ラベル」は 3D タブと共通。ブロックをタップすると左上に情報（座標・form・slot→ブロック・property）を表示（空タップで解除）。</div>
     <div class="hrow">・JSON タブで直接編集も可：{ "palette": { "slot": "mat" } }</div>
   </div>
 </div></div>
@@ -455,7 +455,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.26';
+const APP_VERSION = '5.27';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -856,7 +856,7 @@ function initThree(){
 function resize3D(){ if(!renderer) return; const m=renderer.domElement.parentElement||$('#space'), w=m.clientWidth, h=m.clientHeight;   // canvas の現在の置き場（3Dタブ or palette 一覧）に合わせる
   if(!w||!h) return; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); dirty=true; }
 // palette 一覧の3D確認：renderer は1つのまま canvas を #pal-space へ移す（2つ目の WebGL を作らない）。表示中は全層ソリッド・作業面/選択枠なし・編集不可
-let PAL3D=false;
+let PAL3D=false, PV_SEL=null;   // PV_SEL=palette 3D で選択中のブロック key（place 側の選択 S.inspect とは独立）
 function place3D(){ if(!renderer) return;
   PAL3D = S.top==='palette' && S.palView==='list';
   const host=$(PAL3D?'#pal-space':'#space'), cv=renderer.domElement;
@@ -1163,6 +1163,10 @@ function syncVox(){
   for(const gk in above){ const im=makeInstShape(above[gk],geoFor(gk.replace(ATLAS_SFX,''),above[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(ghostMat):ghostMat); scene.add(im); ghostMeshes.push(im); }
   for(const gk in belowDim){ const im=makeInstShape(belowDim[gk],geoFor(gk.replace(ATLAS_SFX,''),belowDim[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(dimMat):dimMat); scene.add(im); ghostMeshes.push(im); }
   for(const gk in aboveDim){ const im=makeInstShape(aboveDim[gk],geoFor(gk.replace(ATLAS_SFX,''),aboveDim[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(ghostDimMat):ghostDimMat); scene.add(im); ghostMeshes.push(im); }
+  if(PAL3D){ const el=$('#pvinspect'), val=PV_SEL && S.vox.get(PV_SEL);   // palette 3D の選択枠＋情報（palette 変更時も再描画で最新化）
+    if(val){ const o=makeOutline([PV_SEL.split(',').map(Number)],inspectMat); scene.add(o); outlineMeshes.push(o);
+      el.innerHTML=dhwLine(PV_SEL)+'<br>'+infoPartsOf(norm(val)).join('<br>'); el.classList.add('on'); }
+    else { PV_SEL=null; el.classList.remove('on'); } }
   if(!PAL3D && S.mode==='info' && S.inspect && S.vox.has(S.inspect)){ const ip=S.inspect.split(',').map(Number);   // 選択モード：起点ブロックを強調枠
     const o=makeOutline([ip],inspectMat); scene.add(o); outlineMeshes.push(o); }
   if(!PAL3D && S.mode==='info' && S.sel && S.sel.plane==='WD'){   // 選択範囲（作業面 WD 上・立体は範囲内の全層を枠表示）
@@ -1235,7 +1239,8 @@ function bindGestures(el){
 
   el.addEventListener('pointerdown',e=>{
     pts.set(e.pointerId,{x:e.clientX,y:e.clientY,btn:e.button,type:e.pointerType});
-    if(PAL3D){ tap=null; drag=null; if(pts.size===2){ pinch=dist(); mid=midp(); } return; }   // palette 一覧の3Dは見るだけ（回転/移動/拡大のみ）
+    if(PAL3D){ drag=null; tap = pts.size===1 ? {id:e.pointerId,x:e.clientX,y:e.clientY,t:Date.now(),mode:'pv'} : null;   // palette 一覧の3D：編集なし（タップ=ブロック選択／回転/移動/拡大）
+      if(pts.size===2){ pinch=dist(); mid=midp(); } return; }
     if(pts.size===1){
       const now=Date.now();
       const isDbl = lastUp && now-lastUp.t<130 && Math.hypot(e.clientX-lastUp.x,e.clientY-lastUp.y)<22;
@@ -1298,7 +1303,8 @@ function bindGestures(el){
     if(pts.size<2){ pinch=0; mid=null; }
     if(tap && tap.id===e.pointerId && was && Date.now()-tap.t<600){
       const x=was.x, y=was.y;
-      if(tap.mode==='break'){
+      if(tap.mode==='pv'){ const o=pickBlockAt(x,y); PV_SEL = o ? K(o.p[0],o.p[1],o.p[2]) : null; syncVox(); }   // palette 3D：ブロック選択のみ（空タップ=解除）
+      else if(tap.mode==='break'){
         doTap(x,y,'break'); lastUp=null;    // 削除は即時（ダブル/壊すモード）
       } else if(tap.mode==='select'){
         if(S.cellClip){ const c=planeCell(x,y); if(c) set3DSel(c,c); }   // クリップ中＝作業面上の貼り付け位置指定（従来どおり）
@@ -1630,10 +1636,11 @@ $('#b-up').onclick = ()=>setLayer(S.layer+1,true);
 $('#b-down').onclick = ()=>setLayer(S.layer-1,true);
 $('#b-fit').onclick = frameCamera;
 function setLabels(v){ S.labels=v;   // 3D/2D 共通のラベル表示
-  ['#b-label','#pl-label'].forEach(id=>{ const b=$(id); if(b) b.setAttribute('aria-pressed', v); });
+  ['#b-label','#pl-label','#pv-label'].forEach(id=>{ const b=$(id); if(b) b.setAttribute('aria-pressed', v); });
   syncVox(); if(S.view==='plan') renderGrid(); }
 $('#b-label').onclick = ()=>setLabels(!S.labels);
 $('#pl-label').onclick = ()=>setLabels(!S.labels);
+$('#pv-label').onclick = ()=>setLabels(!S.labels);
 function hlMatch(val){ const n=norm(val);   // 強調対象＝form×slot 一致（FIXED は同一ブロック id）・v5.04
   if(S.shape==='raw') return n.s==='raw' && n.raw===S.raw;
   return n.s!=='raw' && formOf(n)===formOf({s:S.shape,ot:S.other}) && n.r===S.role; }
