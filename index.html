@@ -112,6 +112,9 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 #space{position:relative;width:100%;height:56vh;min-height:300px;background:var(--panel);
   border:1px solid var(--rule);border-radius:4px;overflow:hidden;touch-action:none;margin-top:12px}
 #space canvas{display:block;width:100%;height:100%}
+#pal-space{position:relative;width:100%;height:40vh;min-height:220px;background:var(--panel);   /* palette 一覧の3D確認（#space と同じ renderer の canvas を移して表示） */
+  border:1px solid var(--rule);border-radius:4px;overflow:hidden;touch-action:none;margin-top:8px}
+#pal-space canvas{display:block;width:100%;height:100%}
 .hud{position:absolute;left:10px;top:10px;pointer-events:none;font-size:10px;color:var(--dim);line-height:1.6}
 .hud b{color:var(--brass);font-weight:600}
 .vtoggles{position:absolute;top:10px;right:10px;display:flex;gap:6px;z-index:6}
@@ -363,6 +366,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
     <button id="pv-json" aria-selected="false">JSON</button>
   </div>
   <section id="pv-list-sec">
+    <div id="pal-space"><div class="vtoggles"><button class="vtoggle" id="pv-tex" aria-pressed="false">画像</button></div><div class="vbottom"><button class="vbtn" id="pv-fit" aria-label="視点をリセット">⟲</button></div></div>
     <p class="palhelp"><span class="ver" id="pal-help" role="button" tabindex="0" aria-label="使い方">?</span></p>
     <div id="pal-list"></div>
   </section>
@@ -399,6 +403,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
     <div class="hrow">・place 読込でスロットが form 別に並ぶ。palette 読込で既存の割当を復元（place に無い slot は無視）。</div>
     <div class="hrow">・structure 保存 ＝ place＋palette を合成（slot→mat 解決）。</div>
     <div class="hrow">・structure 読込 ＝ place＋palette へ分解（form 毎に mat を FORM_n へ採番）。</div>
+    <div class="hrow">・一覧の上の3D ＝ 3D タブと同じ表示（全層ソリッド・編集不可）。「画像」ON で mat の変更が即座に反映される。回転/移動/拡大は 3D タブと同じ操作。</div>
     <div class="hrow">・JSON タブで直接編集も可：{ "palette": { "slot": "mat" } }</div>
   </div>
 </div></div>
@@ -450,7 +455,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.25';
+const APP_VERSION = '5.26';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -582,7 +587,7 @@ const S = {
   shape:'fullblock', other:'DOOR', raw:'stone', roleCount:{},
   props:{facing:'FRONT', half:'bottom', type:'bottom', axis:'VERTICAL', hinge:'left', open:'false', hanging:'false', face:'wall'},
   view:'space', jsonMode:'blocks', cell:20, hist:[], redo:[], manualZoom:false, dirs:{place:null,palette:null,structure:null}, files:{place:null,palette:null,structure:null}, labels:false, hlForm:false, texView:false,
-  top:'place', pal:{map:{}}, aliases:{}, plane:'WD', lay:{x:0,z:0}, inspect:null, clip:null, clipMode:null, clipLayer:0, clipPlane:null, sel:null, cellClip:null
+  top:'place', palView:'list', pal:{map:{}}, aliases:{}, plane:'WD', lay:{x:0,z:0}, inspect:null, clip:null, clipMode:null, clipLayer:0, clipPlane:null, sel:null, cellClip:null
 };
 const cur = ()=> S.shape==='raw'
   ? {s:'raw', raw:S.raw, props:{...S.props}}                        // raw＝具体ブロック直指定（block=id）
@@ -843,13 +848,21 @@ function initThree(){
   target = new THREE.Vector3();
   sph = {theta:Math.PI*0.72, phi:Math.PI*0.33, r:30};
 
-  const resize=()=>{ const w=mount.clientWidth,h=mount.clientHeight;
-    renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); dirty=true; };
-  resize(); new ResizeObserver(resize).observe(mount);
+  resize3D(); const ro=new ResizeObserver(resize3D); ro.observe(mount); ro.observe($('#pal-space'));
   bindGestures(renderer.domElement);
   (function loop(){ requestAnimationFrame(loop); if(dirty){ renderer.render(scene,camera); dirty=false; } })();
 }
 
+function resize3D(){ if(!renderer) return; const m=renderer.domElement.parentElement||$('#space'), w=m.clientWidth, h=m.clientHeight;   // canvas の現在の置き場（3Dタブ or palette 一覧）に合わせる
+  if(!w||!h) return; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); dirty=true; }
+// palette 一覧の3D確認：renderer は1つのまま canvas を #pal-space へ移す（2つ目の WebGL を作らない）。表示中は全層ソリッド・作業面/選択枠なし・編集不可
+let PAL3D=false;
+function place3D(){ if(!renderer) return;
+  PAL3D = S.top==='palette' && S.palView==='list';
+  const host=$(PAL3D?'#pal-space':'#space'), cv=renderer.domElement;
+  if(cv.parentElement!==host) host.insertBefore(cv, host.firstChild);
+  if(planeObj) planeObj.visible=!PAL3D;
+  clearPreview(); resize3D(); syncVox(); }
 function updateCam(){
   const {theta,phi,r}=sph;
   camera.position.set(
@@ -896,7 +909,7 @@ function buildPlane(){
     new THREE.MeshBasicMaterial({color:0x4f8a7b,transparent:true,opacity:.13,
       side:THREE.DoubleSide,depthWrite:false}));
   planeObj.rotation.x=-Math.PI/2;
-  planeObj.position.set(d.x/2, S.layer+0.02, d.z/2);
+  planeObj.position.set(d.x/2, S.layer+0.02, d.z/2); planeObj.visible=!PAL3D;
   scene.add(planeObj); dirty=true;
 }
 function makeInst(arr, material){   // プレビュー用（full box・単色 material）
@@ -1019,7 +1032,7 @@ function makeAtlasInst(items, geometry, material){   // 共有ジオメトリの
 }
 function setTex(v){   // トグル「画像」（3D/2D 共通）。アトラス未同期なら切り替えない
   if(v && !ATLAS){ status('画像アトラスがありません（MOD で /abtest exportatlas → sync）'); v=false; }
-  S.texView = v; ['#b-tex','#pl-tex'].forEach(id=>{ const b=$(id); if(b) b.setAttribute('aria-pressed', v); });
+  S.texView = v; ['#b-tex','#pl-tex','#pv-tex'].forEach(id=>{ const b=$(id); if(b) b.setAttribute('aria-pressed', v); });
   texRefresh(); }
 function makeOutline(cells, material){   // 各セルの単位立方体エッジをまとめた1本の LineSegments
   const stride=EDGE_POS.length, arr=new Float32Array(stride*cells.length);
@@ -1135,7 +1148,7 @@ function syncVox(){
   editMeshes=[]; ghostMeshes=[]; outlineMeshes=[]; labelMeshes=[];
   const hl=S.hlForm;   // 選択 form×slot を強調・他を減光
   const below={}, above={}, belowDim={}, aboveDim={}, belowCells=[], aboveCells=[], belowTrap=[], aboveTrap=[], belowFull=[], aboveFull=[], labelSet=[];
-  S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), tex=!!atlasRow(v), gk=geoKey(v)+(tex?ATLAS_SFX:''), up=p[1]>S.layer;
+  S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), tex=!!atlasRow(v), gk=geoKey(v)+(tex?ATLAS_SFX:''), up=!PAL3D && p[1]>S.layer;   // palette 一覧の3Dは全層ソリッド
     labelSet.push({p,v});   // ラベルは作業面の上下に関わらず全ブロック対象
     const match = !hl || hlMatch(v);
     if(!match){ (up?aboveDim:belowDim)[gk] ??= []; (up?aboveDim:belowDim)[gk].push({p,v}); return; }   // 非該当は減光メッシュのみ（枠/詳細なし）
@@ -1150,17 +1163,17 @@ function syncVox(){
   for(const gk in above){ const im=makeInstShape(above[gk],geoFor(gk.replace(ATLAS_SFX,''),above[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(ghostMat):ghostMat); scene.add(im); ghostMeshes.push(im); }
   for(const gk in belowDim){ const im=makeInstShape(belowDim[gk],geoFor(gk.replace(ATLAS_SFX,''),belowDim[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(dimMat):dimMat); scene.add(im); ghostMeshes.push(im); }
   for(const gk in aboveDim){ const im=makeInstShape(aboveDim[gk],geoFor(gk.replace(ATLAS_SFX,''),aboveDim[gk][0].v),gk.endsWith(ATLAS_SFX)?atlasMat(ghostDimMat):ghostDimMat); scene.add(im); ghostMeshes.push(im); }
-  if(S.mode==='info' && S.inspect && S.vox.has(S.inspect)){ const ip=S.inspect.split(',').map(Number);   // 選択モード：起点ブロックを強調枠
+  if(!PAL3D && S.mode==='info' && S.inspect && S.vox.has(S.inspect)){ const ip=S.inspect.split(',').map(Number);   // 選択モード：起点ブロックを強調枠
     const o=makeOutline([ip],inspectMat); scene.add(o); outlineMeshes.push(o); }
-  if(S.mode==='info' && S.sel && S.sel.plane==='WD'){   // 選択範囲（作業面 WD 上・立体は範囲内の全層を枠表示）
+  if(!PAL3D && S.mode==='info' && S.sel && S.sel.plane==='WD'){   // 選択範囲（作業面 WD 上・立体は範囲内の全層を枠表示）
     const a=S.sel.a,b=S.sel.b,lr=selLR(),cs=[];
     for(let L=lr[0];L<=lr[1];L++) for(let h=Math.min(a.h,b.h);h<=Math.max(a.h,b.h);h++) for(let v=Math.min(a.v,b.v);v<=Math.max(a.v,b.v);v++) cs.push([h,L,v]);
     if(cs.length){ const o=makeOutline(cs,inspectMat); scene.add(o); outlineMeshes.push(o); } }
-  if(S.cellClip && S.cellClip.srcPlane==='WD'){   // 切取/コピー元（立体＝全層）
+  if(!PAL3D && S.cellClip && S.cellClip.srcPlane==='WD'){   // 切取/コピー元（立体＝全層）
     const r=S.cellClip.rect,dp=S.cellClip.depth||1,L0=S.cellClip.srcL0,cs=[];
     for(let L=L0;L<=L0+dp-1;L++) for(let h=r.x0;h<=r.x1;h++) for(let v=r.z0;v<=r.z1;v++) cs.push([h,L,v]);
     const o=makeOutline(cs,clipSrcMat); scene.add(o); outlineMeshes.push(o); }
-  if(S.cellClip && S.mode==='info' && S.sel && S.sel.plane==='WD'){   // 貼り付け先プレビュー（立体＝全層）
+  if(!PAL3D && S.cellClip && S.mode==='info' && S.sel && S.sel.plane==='WD'){   // 貼り付け先プレビュー（立体＝全層）
     const a=S.sel.a,base=selLR()[0],dp=S.cellClip.depth||1,cc=S.cellClip,cs=[];
     for(let L=base;L<=base+dp-1;L++) for(let i=0;i<cc.w;i++) for(let j=0;j<cc.h;j++) cs.push([a.h+i,L,a.v+j]);
     const o=makeOutline(cs,clipDstMat); scene.add(o); outlineMeshes.push(o); }
@@ -1222,6 +1235,7 @@ function bindGestures(el){
 
   el.addEventListener('pointerdown',e=>{
     pts.set(e.pointerId,{x:e.clientX,y:e.clientY,btn:e.button,type:e.pointerType});
+    if(PAL3D){ tap=null; drag=null; if(pts.size===2){ pinch=dist(); mid=midp(); } return; }   // palette 一覧の3Dは見るだけ（回転/移動/拡大のみ）
     if(pts.size===1){
       const now=Date.now();
       const isDbl = lastUp && now-lastUp.t<130 && Math.hypot(e.clientX-lastUp.x,e.clientY-lastUp.y)<22;
@@ -1630,6 +1644,8 @@ $('#b-hl').onclick = ()=>setHl(!S.hlForm);
 $('#pl-hl').onclick = ()=>setHl(!S.hlForm);
 $('#b-tex').onclick = ()=>setTex(!S.texView);
 $('#pl-tex').onclick = ()=>setTex(!S.texView);
+$('#pv-tex').onclick = ()=>setTex(!S.texView);
+$('#pv-fit').onclick = frameCamera;
 $('#b-undo').onclick = undo;
 $('#b-redo').onclick = redo;
 $('#b-clear').onclick = ()=>{ pushHist(); S.vox=new Map(); changed(); renderGrid(); renderSpine(); };
@@ -2359,6 +2375,7 @@ function setTop(mode){ S.top=mode;
   $('#m-place').setAttribute('aria-pressed', mode==='place');
   $('#m-palette').setAttribute('aria-pressed', mode==='palette');
   if(mode==='palette'){ palSyncFromVox(); renderPalList(); }
+  place3D();
 }
 $('#m-place').onclick=()=>setTop('place');
 $('#m-palette').onclick=()=>setTop('palette');
@@ -2648,7 +2665,8 @@ function setPalView(v){
   $('#pv-json-sec').classList.toggle('hidden', v!=='json');
   $('#pv-list').setAttribute('aria-selected', v==='list');
   $('#pv-json').setAttribute('aria-selected', v==='json');
-  if(v==='json') renderPalJson(); else renderPalList();
+  S.palView=v; if(v==='json') renderPalJson(); else renderPalList();
+  place3D();
 }
 $('#pv-list').onclick=()=>setPalView('list');
 $('#pv-json').onclick=()=>setPalView('json');
