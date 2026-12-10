@@ -450,7 +450,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.24';
+const APP_VERSION = '5.25';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -647,7 +647,7 @@ function load(){
     const d = JSON.parse(raw);
     const oldFrame = d.frame!==2;   // frame 無し＝v4.80 以前の保存
     if(d.dims) S.dims = d.dims;
-    if(d.name) $('#name').value = d.name;
+    if(d.name!==undefined) $('#name').value = d.name;   // 空文字('')も復元＝structure 読込で無効化した place 名を空のまま維持（旧保存=name無しは既定値 blueprint-01 のまま）
     if(Array.isArray(d.voxels)) S.vox = new Map(d.voxels.map(([k,v])=>[k, norm(oldFrame?migrateFrameVox(v):v)]));
     if(d.role) S.role = d.role;
     if(d.roleCount) S.roleCount = d.roleCount;
