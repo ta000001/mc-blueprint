@@ -367,6 +367,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
   </div>
   <section id="pv-list-sec">
     <div id="pal-space"><div id="pvinspect"></div><div class="vtoggles"><button class="vtoggle" id="pv-label" aria-pressed="false">ラベル</button><button class="vtoggle" id="pv-tex" aria-pressed="false">画像</button></div><div class="vbottom"><button class="vbtn" id="pv-fit" aria-label="視点をリセット">⟲</button></div></div>
+    <div class="slider"><span class="y" id="pv-y3">H00</span><input id="pv-plane" type="range" min="0" max="15" value="0" aria-label="断面の高さ"></div>
     <p class="palhelp"><span class="ver" id="pal-help" role="button" tabindex="0" aria-label="使い方">?</span></p>
     <div id="pal-list"></div>
   </section>
@@ -403,7 +404,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
     <div class="hrow">・place 読込でスロットが form 別に並ぶ。palette 読込で既存の割当を復元（place に無い slot は無視）。</div>
     <div class="hrow">・structure 保存 ＝ place＋palette を合成（slot→mat 解決）。</div>
     <div class="hrow">・structure 読込 ＝ place＋palette へ分解（form 毎に mat を FORM_n へ採番）。</div>
-    <div class="hrow">・一覧の上の3D ＝ 3D タブと同じ表示（全層ソリッド・編集不可）。「画像」ON で mat の変更が即座に反映される。回転/移動/拡大は 3D タブと同じ操作。「ラベル」は 3D タブと共通。ブロックをタップすると左上に情報（座標・form・slot→ブロック・property）を表示（空タップで解除）。</div>
+    <div class="hrow">・一覧の上の3D ＝ 3D タブと同じ表示（編集不可）。下のスライダーで断面の高さ（3D タブと共有・上の層は半透明）。「画像」ON で mat の変更が即座に反映される。回転/移動/拡大は 3D タブと同じ操作。「ラベル」は 3D タブと共通。ブロックをタップすると左上に情報（座標・form・slot→ブロック・property）を表示（空タップで解除）。</div>
     <div class="hrow">・JSON タブで直接編集も可：{ "palette": { "slot": "mat" } }</div>
   </div>
 </div></div>
@@ -455,7 +456,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.27';
+const APP_VERSION = '5.28';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -702,11 +703,14 @@ function extendSelToLayer(axisChar,newL){   // 作業層を動かすと「アン
   const a=(S.sel.anchorL==null?newL:S.sel.anchorL);
   S.sel.l0=Math.min(a,newL); S.sel.l1=Math.max(a,newL); S.sel.layer=S.sel.l0; updateLRangeUI();
 }
+function syncPvSlider(){ const r=$('#pv-plane'); if(!r) return;   // palette 一覧3Dの断面スライダー（S.layer を 3D タブと共有）
+  r.max=S.dims.y-1; r.value=S.layer; $('#pv-y3').textContent='H'+String(S.layer).padStart(2,'0'); }
 function setLayer(v,follow){
   S.layer = clamp(v,0,S.dims.y-1);
   if(follow) extendSelToLayer('y', S.layer);   // 高さスライダー等でアンカー〜現在層を範囲化
   $('#plane').value = S.layer;
   $('#y3').textContent = 'H'+String(S.layer).padStart(2,'0');   // 立体スライダのラベル（平面の y2 は renderSpine が担当）
+  syncPvSlider();
   buildPlane(); syncVox(); renderGrid(); renderSpine();
 }
 
@@ -862,7 +866,7 @@ function place3D(){ if(!renderer) return;
   const host=$(PAL3D?'#pal-space':'#space'), cv=renderer.domElement;
   if(cv.parentElement!==host) host.insertBefore(cv, host.firstChild);
   if(planeObj) planeObj.visible=!PAL3D;
-  clearPreview(); resize3D(); syncVox(); }
+  syncPvSlider(); clearPreview(); resize3D(); syncVox(); }
 function updateCam(){
   const {theta,phi,r}=sph;
   camera.position.set(
@@ -1148,7 +1152,7 @@ function syncVox(){
   editMeshes=[]; ghostMeshes=[]; outlineMeshes=[]; labelMeshes=[];
   const hl=S.hlForm;   // 選択 form×slot を強調・他を減光
   const below={}, above={}, belowDim={}, aboveDim={}, belowCells=[], aboveCells=[], belowTrap=[], aboveTrap=[], belowFull=[], aboveFull=[], labelSet=[];
-  S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), tex=!!atlasRow(v), gk=geoKey(v)+(tex?ATLAS_SFX:''), up=!PAL3D && p[1]>S.layer;   // palette 一覧の3Dは全層ソリッド
+  S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), tex=!!atlasRow(v), gk=geoKey(v)+(tex?ATLAS_SFX:''), up=p[1]>S.layer;   // 作業面(断面)より上は半透明（palette 一覧3Dも同じ）
     labelSet.push({p,v});   // ラベルは作業面の上下に関わらず全ブロック対象
     const match = !hl || hlMatch(v);
     if(!match){ (up?aboveDim:belowDim)[gk] ??= []; (up?aboveDim:belowDim)[gk].push({p,v}); return; }   // 非該当は減光メッシュのみ（枠/詳細なし）
@@ -1653,6 +1657,7 @@ $('#b-tex').onclick = ()=>setTex(!S.texView);
 $('#pl-tex').onclick = ()=>setTex(!S.texView);
 $('#pv-tex').onclick = ()=>setTex(!S.texView);
 $('#pv-fit').onclick = frameCamera;
+$('#pv-plane').oninput = e=>setLayer(+e.target.value,false);   // 断面の高さ（3D タブと共有・選択範囲は追従させない）
 $('#b-undo').onclick = undo;
 $('#b-redo').onclick = redo;
 $('#b-clear').onclick = ()=>{ pushHist(); S.vox=new Map(); changed(); renderGrid(); renderSpine(); };
