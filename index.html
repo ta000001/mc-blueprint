@@ -450,7 +450,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.23';
+const APP_VERSION = '5.24';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -2261,6 +2261,7 @@ $('#s-open').onclick=()=>{ updateDirLabels(); $('#smodal').classList.add('on'); 
 $('#smodal').onclick=e=>{ if(e.target.id==='smodal') $('#smodal').classList.remove('on'); };
 
 const NAME_INPUT = {place:'#name', palette:'#pal-name', structure:'#struct-name'};   // 保存モーダルの名前欄
+function syncNameInputs(){ for(const k of ['palette','structure']){ const inp=$(NAME_INPUT[k]); if(inp) inp.value=(S.files[k]||'').replace(/\.json$/i,''); } }   // palette/structure の保存名欄を S.files に揃える単一ソース（読込ラベル=renderLoaded と対称・無効化側は空）。setLoaded とリロード復元の両方から呼ぶ。#name(place) はモデル名=d.name で独立永続のため含めない
 async function saveFile(text, fname, okMsg, kind){   // 対応端末＝保存ピッカー（初期名=名前欄・開始=保存先フォルダ）。非対応は保存先フォルダへ同名上書き／ダウンロード
   if(window.showSaveFilePicker){
     try{ const opt={suggestedName:fname, types:[{description:'JSON',accept:{'application/json':['.json']}}], id:'bp-'+kind};   // id は読込ピッカーと共通（最後のフォルダを共有）
@@ -2603,7 +2604,8 @@ function setLoaded(kind, name){
   S.files[kind]=name;
   if(kind==='structure'){ S.files.place=null; S.files.palette=null; }
   else S.files.structure=null;   // place/palette を読むと structure(合成物)は無効
-  for(const k in NAME_INPUT){ const inp=$(NAME_INPUT[k]); if(inp) inp.value=(S.files[k]||'').replace(/\.json$/i,''); }   // 保存名欄を S.files に揃える（読込ラベルと対称：無効化された側は空に・読み込んだ側は読込名）
+  syncNameInputs();   // palette/structure の保存名欄を S.files に揃える（無効化側は空・読込側は読込名）
+  if(kind==='place'||kind==='structure'){ const ni=$('#name'); if(ni) ni.value=(S.files.place||'').replace(/\.json$/i,''); }   // place 名(=モデル名/d.name)は place 読込=名・structure 読込=無効化で空。palette 読込では触らない（タイプ名を保持）
   renderLoaded(); save();
 }
 function renderLoaded(){   // 各ボタン右にファイル名（無ければ空欄）
@@ -2731,7 +2733,7 @@ $('#vmodal').onclick = e=>{ if(e.target.id==='vmodal') $('#vmodal').classList.re
 $('#pal-help').onclick = ()=> $('#pmodal').classList.add('on');
 $('#pmodal').onclick = e=>{ if(e.target.id==='pmodal') $('#pmodal').classList.remove('on'); };
 load(); renderLoaded();
-for(const k of ['palette','structure']){ const n=S.files[k], inp=$(NAME_INPUT[k]); if(n && inp) inp.value=n.replace(/\.json$/i,''); }   // リロード後も読込名＝保存名欄
+syncNameInputs();   // リロード後も保存名欄＝S.files（setLoaded と同一ソース＝非選択側の空も維持）
 $('#dx').value=S.dims.x; $('#dy').value=S.dims.y; $('#dz').value=S.dims.z;
 $('#plane').max=S.dims.y-1; $('#ymax').textContent='/ '+(S.dims.y-1);
 initThree(); buildFloor(); buildOrigin(); buildPlane(); frameCamera();
