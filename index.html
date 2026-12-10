@@ -441,14 +441,14 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
   <div class="ldgrp">
     <label class="ldradio"><input type="radio" name="ldmode" value="pp" checked></label>
     <div class="ldrows">
-      <div class="ldrow"><button class="btn" id="pal-load">place</button><span class="ldfn" id="fn-place"></span></div>
-      <div class="ldrow"><button class="btn" id="pal-load-pal">palette</button><span class="ldfn" id="fn-palette"></span></div>
+      <div class="ldrow"><button class="btn" id="pal-load">place</button><button class="btn ldnew" id="new-place" title="新規作成（空のモデルで開始）">＋新規</button><span class="ldfn" id="fn-place"></span></div>
+      <div class="ldrow"><button class="btn" id="pal-load-pal">palette</button><button class="btn ldnew" id="new-palette" title="新規作成（割当をクリア）">＋新規</button><span class="ldfn" id="fn-palette"></span></div>
     </div>
   </div>
   <div class="ldgrp">
     <label class="ldradio"><input type="radio" name="ldmode" value="st"></label>
     <div class="ldrows">
-      <div class="ldrow"><button class="btn" id="pal-loadstruct">structure</button><span class="ldfn" id="fn-structure"></span></div>
+      <div class="ldrow"><button class="btn" id="pal-loadstruct">structure</button><button class="btn ldnew" id="new-structure" title="新規作成（place+palette を空に）">＋新規</button><span class="ldfn" id="fn-structure"></span></div>
     </div>
   </div>
   <div class="modnote">設定画面で指定したフォルダから読み込めます。</div>
@@ -456,7 +456,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.29';
+const APP_VERSION = '5.30';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -2656,12 +2656,18 @@ async function pickAndLoad(kind, pickerId, importFn, fallbackSel){
 $('#pal-load').onclick       = ()=>pickAndLoad('place',     'bp-place',     palImport,        '#pal-file');   // place → 本体(S.vox)
 $('#pal-load-pal').onclick   = ()=>pickAndLoad('palette',   'bp-palette',   palImportPalette, '#pal-file2');  // palette
 $('#pal-loadstruct').onclick = ()=>pickAndLoad('structure', 'bp-structure', importStructure,  '#pal-file3');  // structure
+// 読込モーダル各行の「新規作成」＝空にリセット＋読込ファイル名クリア（確認なし・status 通知・place/structure は Undo 可）
+function newPlace(){ pushHist(); S.vox=new Map(); setLoaded('place',''); changed(); renderGrid(); renderSpine(); renderPalList(); $('#loadmodal').classList.remove('on'); status('新規 place を作成しました（空のモデル・Undo可）'); }
+function newPalette(){ S.pal.map={}; setLoaded('palette',''); renderPalList(); changed(); $('#loadmodal').classList.remove('on'); status('新規 palette を作成しました（割当をクリア）'); }
+function newStructure(){ pushHist(); S.vox=new Map(); S.pal.map={}; setLoaded('structure',''); changed(); renderGrid(); renderSpine(); renderPalList(); $('#loadmodal').classList.remove('on'); status('新規 structure を作成しました（place+palette を空に・Undo可）'); }
+$('#new-place').onclick=newPlace; $('#new-palette').onclick=newPalette; $('#new-structure').onclick=newStructure;
 $('#pal-file').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ palImport(r.result); setLoaded('place', f.name); e.target.value=''; }; r.readAsText(f); };
 $('#pal-file2').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ palImportPalette(r.result); setLoaded('palette', f.name); e.target.value=''; }; r.readAsText(f); };
 $('#pal-file3').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ importStructure(r.result); setLoaded('structure', f.name); e.target.value=''; }; r.readAsText(f); };
 function updateLdMode(){   // ラジオ：place・palette / structure のどちらか一方のみ読込ボタンを活性
   const st=(document.querySelector('input[name=ldmode]:checked')||{}).value==='st';
   $('#pal-load').disabled=st; $('#pal-load-pal').disabled=st; $('#pal-loadstruct').disabled=!st;
+  $('#new-place').disabled=st; $('#new-palette').disabled=st; $('#new-structure').disabled=!st; // 新規作成も読込と同じモードで活性
 }
 document.querySelectorAll('input[name=ldmode]').forEach(r=>r.onchange=updateLdMode);
 updateLdMode();
