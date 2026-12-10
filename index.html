@@ -450,7 +450,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.21';
+const APP_VERSION = '5.22';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -2233,6 +2233,10 @@ async function ensurePerm(h){
   if(await h.queryPermission(o)==='granted') return true;
   return (await h.requestPermission(o))==='granted';
 }
+// ピッカーの開始フォルダ：読込・保存・保存先設定で同じ id を使い、ブラウザが id ごとに覚える「最後のフォルダ」を共有する（リロード後も保持）。
+// startIn(フォルダ指定)は id の記憶より優先されるため、その id を一度も使っていない時だけ渡す。
+const pickerStart=(opt,dir)=>{ try{ if(dir && !localStorage.getItem('picker-used:'+opt.id)) opt.startIn=dir; }catch(_){ if(dir) opt.startIn=dir; } return opt; };
+const pickerUsed=id=>{ try{ localStorage.setItem('picker-used:'+id,'1'); }catch(_){} };
 const DIR_KINDS=['place','palette','structure'];               // 保存先はこの3種を個別に持つ
 function updateDirLabels(){
   const note=$('#fs-note'), rows=$('#fs-rows');   // 非対応端末はフォルダ選択UIを隠し、説明を1行に集約
@@ -2246,7 +2250,7 @@ async function pickDir(kind){
   if(!FS_OK){ status('この端末は保存先指定に非対応'); return; }
   try{
     const h=await window.showDirectoryPicker({mode:'readwrite',id:'bp-'+kind});
-    S.dirs[kind]=h; try{ await idbSet('dir_'+kind,h); }catch(e){}
+    S.dirs[kind]=h; pickerUsed('bp-'+kind); try{ await idbSet('dir_'+kind,h); }catch(e){}
     updateDirLabels(); status(kind+' 保存先を設定: '+h.name);
   }catch(e){ /* ユーザーがキャンセル */ }
 }
@@ -2260,8 +2264,8 @@ const NAME_INPUT = {place:'#name', palette:'#pal-name', structure:'#struct-name'
 async function saveFile(text, fname, okMsg, kind){   // 対応端末＝保存ピッカー（初期名=名前欄・開始=保存先フォルダ）。非対応は保存先フォルダへ同名上書き／ダウンロード
   if(window.showSaveFilePicker){
     try{ const opt={suggestedName:fname, types:[{description:'JSON',accept:{'application/json':['.json']}}], id:'bp-'+kind};   // id は読込ピッカーと共通（最後のフォルダを共有）
-      if(S.dirs[kind]) opt.startIn=S.dirs[kind];
-      const fh=await window.showSaveFilePicker(opt);
+      pickerStart(opt, S.dirs[kind]);
+      const fh=await window.showSaveFilePicker(opt); pickerUsed(opt.id);
       const w=await fh.createWritable(); await w.write(text); await w.close();
       const inp=$(NAME_INPUT[kind]); if(inp){ inp.value=fh.name.replace(/\.json$/i,''); if(kind==='place') save(); }   // 保存した名前を名前欄へ
       status((okMsg||'保存しました')+': '+fh.name); return;
@@ -2606,12 +2610,12 @@ function renderLoaded(){   // 各ボタン右にファイル名（無ければ�
   const set=(id,v)=>{ const el=$(id); if(el) el.textContent=v||''; };
   set('#fn-place', S.files.place); set('#fn-palette', S.files.palette); set('#fn-structure', S.files.structure);
 }
-// 保存先フォルダ（S.dirs[kind]）から開く。対応端末は showOpenFilePicker(startIn=フォルダ)、非対応は <input type=file> にフォールバック
+// 保存先フォルダ（S.dirs[kind]）から開く。対応端末は showOpenFilePicker(保存と同じ id で最後のフォルダを共有)、非対応は <input type=file> にフォールバック
 async function pickAndLoad(kind, pickerId, importFn, fallbackSel){
   if(FS_OK && window.showOpenFilePicker){
     try{ const opt={types:[{description:'JSON',accept:{'application/json':['.json']}}], id:pickerId};
-      if(S.dirs[kind]) opt.startIn=S.dirs[kind];   // 設定した保存先フォルダで開く
-      const [fh]=await window.showOpenFilePicker(opt);
+      pickerStart(opt, S.dirs[kind]);   // 保存と同じ id＝同じフォルダで開く
+      const [fh]=await window.showOpenFilePicker(opt); pickerUsed(opt.id);
       importFn(await (await fh.getFile()).text()); setLoaded(kind, fh.name); return;
     }catch(e){ if(e && e.name==='AbortError') return; }
   }
@@ -2727,6 +2731,7 @@ $('#vmodal').onclick = e=>{ if(e.target.id==='vmodal') $('#vmodal').classList.re
 $('#pal-help').onclick = ()=> $('#pmodal').classList.add('on');
 $('#pmodal').onclick = e=>{ if(e.target.id==='pmodal') $('#pmodal').classList.remove('on'); };
 load(); renderLoaded();
+for(const k of ['palette','structure']){ const n=S.files[k], inp=$(NAME_INPUT[k]); if(n && inp) inp.value=n.replace(/\.json$/i,''); }   // リロード後も読込名＝保存名欄
 $('#dx').value=S.dims.x; $('#dy').value=S.dims.y; $('#dz').value=S.dims.z;
 $('#plane').max=S.dims.y-1; $('#ymax').textContent='/ '+(S.dims.y-1);
 initThree(); buildFloor(); buildOrigin(); buildPlane(); frameCamera();
