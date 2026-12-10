@@ -456,7 +456,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.28';
+const APP_VERSION = '5.29';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -1151,6 +1151,7 @@ function syncVox(){
   labelMeshes.forEach(m=>scene.remove(m));
   editMeshes=[]; ghostMeshes=[]; outlineMeshes=[]; labelMeshes=[];
   const hl=S.hlForm;   // 選択 form×slot を強調・他を減光
+  outlineMat.opacity = texOn() ? 0.14 : 0.32; outlineGhostMat.opacity = texOn() ? 0.03 : 0.06;   // 画像表示中はセルの線を薄く（絵を見やすく）
   const below={}, above={}, belowDim={}, aboveDim={}, belowCells=[], aboveCells=[], belowTrap=[], aboveTrap=[], belowFull=[], aboveFull=[], labelSet=[];
   S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), tex=!!atlasRow(v), gk=geoKey(v)+(tex?ATLAS_SFX:''), up=p[1]>S.layer;   // 作業面(断面)より上は半透明（palette 一覧3Dも同じ）
     labelSet.push({p,v});   // ラベルは作業面の上下に関わらず全ブロック対象
