@@ -450,7 +450,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.22';
+const APP_VERSION = '5.23';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -2603,7 +2603,7 @@ function setLoaded(kind, name){
   S.files[kind]=name;
   if(kind==='structure'){ S.files.place=null; S.files.palette=null; }
   else S.files.structure=null;   // place/palette を読むと structure(合成物)は無効
-  const inp=$(NAME_INPUT[kind]); if(inp && name) inp.value=name.replace(/\.json$/i,'');   // 読込名を保存側(名前欄)にも反映（保存と対称）
+  for(const k in NAME_INPUT){ const inp=$(NAME_INPUT[k]); if(inp) inp.value=(S.files[k]||'').replace(/\.json$/i,''); }   // 保存名欄を S.files に揃える（読込ラベルと対称：無効化された側は空に・読み込んだ側は読込名）
   renderLoaded(); save();
 }
 function renderLoaded(){   // 各ボタン右にファイル名（無ければ空欄）
