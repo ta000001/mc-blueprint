@@ -1,5 +1,5 @@
 {
-  "version": "17(20260826)",
+  "version": "18(20261217)",
   "_comment": "blockClass -> {properties:[{name, values, settable}], updated}. 運用①: ./gradlew runData (BlockMasterGenProvider) が生成。settable は SettableAnalyzer（MCソース静的解析）で機械判定＝『周囲のブロック、または自身の BlockEntity により常時再計算・派生されるプロパティ ⇒ 設定不可』(ADR 2026-08-26 案B)。properties は blockClass に完全従属（blocks_all と blockClass で join）。facing/axis の values は相対トークン。updated=行の更新日(変更行のみ当日)。version のカッコ内=updated の最大値。手編集禁止。",
   "classes": [
     {"blockClass":"AirBlock","properties":[],"updated":"20260826"},
@@ -71,7 +71,7 @@
     {"blockClass":"CryingObsidianBlock","properties":[],"updated":"20260826"},
     {"blockClass":"DaylightDetectorBlock","properties":[{"name":"inverted","values":["true","false"],"settable":true},{"name":"power","values":["0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15"],"settable":false}],"updated":"20260826"},
     {"blockClass":"DecoratedPotBlock","properties":[{"name":"cracked","values":["true","false"],"settable":true},{"name":"facing","values":["FRONT","RIGHT","BACK","LEFT"],"rel":"facing","settable":true},{"name":"waterlogged","values":["true","false"],"settable":true}],"updated":"20260826"},
-    {"blockClass":"DetectorRailBlock","properties":[{"name":"powered","values":["true","false"],"settable":false},{"name":"shape","values":["FRONT_BACK","LEFT_RIGHT","ASCEND_RIGHT","ASCEND_LEFT","ASCEND_FRONT","ASCEND_BACK"],"rel":"rail","settable":false},{"name":"waterlogged","values":["true","false"],"settable":true}],"updated":"20260826"},
+    {"blockClass":"DetectorRailBlock","properties":[{"name":"powered","values":["true","false"],"settable":false},{"name":"shape","values":["FRONT_BACK","LEFT_RIGHT","ASCEND_RIGHT","ASCEND_LEFT","ASCEND_FRONT","ASCEND_BACK"],"rel":"rail","settable":true},{"name":"waterlogged","values":["true","false"],"settable":true}],"updated":"20261217"},
     {"blockClass":"DirtPathBlock","properties":[],"updated":"20260826"},
     {"blockClass":"DispenserBlock","properties":[{"name":"facing","values":["FRONT","RIGHT","BACK","LEFT","UP","DOWN"],"rel":"facing","settable":true},{"name":"triggered","values":["true","false"],"settable":false}],"updated":"20260826"},
     {"blockClass":"DoorBlock","properties":[{"name":"facing","values":["FRONT","RIGHT","BACK","LEFT"],"rel":"facing","settable":true},{"name":"half","values":["upper","lower"],"settable":true},{"name":"hinge","values":["left","right"],"settable":true},{"name":"open","values":["true","false"],"settable":true},{"name":"powered","values":["true","false"],"settable":false}],"updated":"20260826"},
@@ -159,10 +159,10 @@
     {"blockClass":"PotatoBlock","properties":[{"name":"age","values":["0","1","2","3","4","5","6","7"],"settable":true}],"updated":"20260826"},
     {"blockClass":"PowderSnowBlock","properties":[],"updated":"20260826"},
     {"blockClass":"PoweredBlock","properties":[],"updated":"20260826"},
-    {"blockClass":"PoweredRailBlock","properties":[{"name":"powered","values":["true","false"],"settable":false},{"name":"shape","values":["FRONT_BACK","LEFT_RIGHT","ASCEND_RIGHT","ASCEND_LEFT","ASCEND_FRONT","ASCEND_BACK"],"rel":"rail","settable":false},{"name":"waterlogged","values":["true","false"],"settable":true}],"updated":"20260826"},
+    {"blockClass":"PoweredRailBlock","properties":[{"name":"powered","values":["true","false"],"settable":false},{"name":"shape","values":["FRONT_BACK","LEFT_RIGHT","ASCEND_RIGHT","ASCEND_LEFT","ASCEND_FRONT","ASCEND_BACK"],"rel":"rail","settable":true},{"name":"waterlogged","values":["true","false"],"settable":true}],"updated":"20261217"},
     {"blockClass":"PressurePlateBlock","properties":[{"name":"powered","values":["true","false"],"settable":false}],"updated":"20260826"},
     {"blockClass":"PumpkinBlock","properties":[],"updated":"20260826"},
-    {"blockClass":"RailBlock","properties":[{"name":"shape","values":["FRONT_BACK","LEFT_RIGHT","ASCEND_RIGHT","ASCEND_LEFT","ASCEND_FRONT","ASCEND_BACK","BACK_RIGHT","BACK_LEFT","FRONT_LEFT","FRONT_RIGHT"],"rel":"rail","settable":false},{"name":"waterlogged","values":["true","false"],"settable":true}],"updated":"20260826"},
+    {"blockClass":"RailBlock","properties":[{"name":"shape","values":["FRONT_BACK","LEFT_RIGHT","ASCEND_RIGHT","ASCEND_LEFT","ASCEND_FRONT","ASCEND_BACK","BACK_RIGHT","BACK_LEFT","FRONT_LEFT","FRONT_RIGHT"],"rel":"rail","settable":true},{"name":"waterlogged","values":["true","false"],"settable":true}],"updated":"20261217"},
     {"blockClass":"RedStoneOreBlock","properties":[{"name":"lit","values":["true","false"],"settable":true}],"updated":"20260826"},
     {"blockClass":"RedStoneWireBlock","properties":[{"name":"east","values":["up","side","none"],"settable":false},{"name":"north","values":["up","side","none"],"settable":false},{"name":"power","values":["0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15"],"settable":false},{"name":"south","values":["up","side","none"],"settable":false},{"name":"west","values":["up","side","none"],"settable":false}],"updated":"20260826"},
     {"blockClass":"RedstoneLampBlock","properties":[{"name":"lit","values":["true","false"],"settable":false}],"updated":"20260826"},

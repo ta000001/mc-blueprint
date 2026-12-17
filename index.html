@@ -173,6 +173,8 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 .cell[data-below="1"]{background:#1b2320;box-shadow:inset 0 0 0 1px var(--brass-dim)}
 .cell[data-dim="1"]{opacity:.24}
 .cell[data-tex="1"]{image-rendering:pixelated}
+.cell .texrot{position:absolute;inset:0;pointer-events:none;image-rendering:pixelated}
+.cell .texlab{position:relative;z-index:1}
 .cell[data-on="1"]{background:var(--brass);box-shadow:inset -2px -2px 0 rgba(0,0,0,.22)}
 .cell[data-preview="draw"]{box-shadow:inset 0 0 0 2px var(--brass)!important;z-index:3}
 .cell[data-preview="break"]{box-shadow:inset 0 0 0 2px #c0533f!important;z-index:3}
@@ -457,7 +459,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.32';
+const APP_VERSION = '5.33';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -794,15 +796,39 @@ function buildBambooGeo(v){   // 太さ=age・葉=leaves（stage は見た目ほ
     g = mergeGeo(g, box3(s,0.44,0.05, 0,0.24,0)); g = mergeGeo(g, box3(0.05,0.44,s, 0,0.24,0)); }
   return g;
 }
+/* ---- レール（raw で shape が rel=rail のブロック）: 板状に描く。向きは shape トークン（rel_defs 語彙 RD.rail）→ 角度 → FDIR ベクトル ----
+   直線＝床の薄板・坂＝45°の斜め板（+z へ上る形を回す）・カーブ＝つながる2方向へ伸ばした L 字板（向きはジオメトリ側）。
+   画像表示のテクスチャは局所座標で投影されるため、直線/坂はインスタンス回転でテクスチャも線路方向へ回る。 */
+const RAIL_T = 0.0625;   // 板の厚み（1/16）
+function railShape(v){   // レールなら RD.rail の定義 {set:[a,b]}|{ascend:a}、それ以外は null
+  if(!v || v.s!=='raw' || !RD) return null;
+  const t = v.props && v.props.shape; if(!t || !RD.rail[t]) return null;
+  return relMapOf(blockProps(v.raw)).shape==='rail' ? RD.rail[t] : null; }
+const railVec = (a)=> FDIR[FAC_I[RD.facInv[a]]];   // 相対角度（FRONT=0・時計回り）→ 内部ベクトル
+const railStraight = (d)=> d.set && d.set[0]%8===d.set[1]%8;   // 対面ペア＝直線
+function railRot(v){   // インスタンスの Y 回転（+z を線路方向へ）。レールでなければ null、カーブは 0（向きはジオメトリ）
+  const d=railShape(v); if(!d) return null;
+  const e = d.ascend!=null ? railVec(d.ascend) : railStraight(d) ? railVec(d.set[0]) : null;
+  return e ? Math.atan2(e[0], e[2]) : 0; }
+function railGeoKey(v){ const d=railShape(v); if(!d) return null;
+  return d.ascend!=null ? 'RAIL_ASC' : railStraight(d) ? 'RAIL_FLAT' : 'RAIL_C_'+d.set.join('_'); }
+function buildRailGeo(gk){
+  const T=RAIL_T, y=-0.5+T/2;
+  if(gk==='RAIL_FLAT') return box3(1,T,1, 0,y,0);
+  if(gk==='RAIL_ASC'){ const g=new THREE.BoxGeometry(1,T,Math.SQRT2); g.rotateX(-Math.PI/4); return g; }   // 手前下→奥(+z)上
+  const W=0.75, L=0.5+W/2, c=(0.5-W/2)/2;   // カーブ: 中心から各方向の縁まで伸ばした腕2本
+  const arm=(a)=>{ const e=railVec(Number(a)); return e[0] ? box3(L,T,W, e[0]*c,y,0) : box3(W,T,L, 0,y,e[2]*c); };
+  const [a,b]=gk.slice(7).split('_'); return mergeGeo(arm(a), arm(b)); }
 function geoFor(gk, v){   // gk が静的登録に無ければ状態依存で生成
   if(GEOS[gk]) return GEOS[gk];
+  if(gk.startsWith('RAIL_'))   return GEOS[gk]=buildRailGeo(gk);
   if(gk.startsWith('VINE_'))   return GEOS[gk]=buildVineGeo(v);
   if(gk.startsWith('BAMBOO_')) return GEOS[gk]=buildBambooGeo(v);
   return GEOS.other;
 }
 const vineKey   = (v)=>{ const P=v.props||{}; const b=k=>pTrue(P,k)?1:0; return 'VINE_'+b('up')+b('north')+b('south')+b('east')+b('west'); };
 const bambooKey = (v)=>{ const P=v.props||{}; return 'BAMBOO_'+(P.age||'0')+'_'+(P.leaves||'none'); };
-const geoKey = (v)=> (v.s==='fullblock' || v.s==='raw') ? 'full'
+const geoKey = (v)=> (v.s==='fullblock' || v.s==='raw') ? (railGeoKey(v) || 'full')
   : v.s==='others' ? (v.ot==='DOOR' ? 'door_'+(v.hg||'left')
       : v.ot==='VINE' ? vineKey(v) : v.ot==='BAMBOO_PLANT' ? bambooKey(v)   // 状態依存
       : (GEOS[v.ot] ? v.ot : 'other'))  // 聖典 form 名で直接引く（未登録は 'other'）
@@ -930,7 +956,7 @@ function makeInstShape(items, geometry, material){
   const m=new THREE.Matrix4(), q=new THREE.Quaternion(), pos=new THREE.Vector3(),
         scl=new THREE.Vector3(1,1,1), up=new THREE.Vector3(0,1,0), col=new THREE.Color();
   items.forEach((o,i)=>{ pos.set(o.p[0]+.5,o.p[1]+.5,o.p[2]+.5);
-    const rot = (typeof FORM_PROPS!=='undefined' && (FORM_PROPS[formOf(o.v)]||{}).facing) ? meshAngle(o.v.f) : 0;   // facing の無い form(VINE等)は回転しない（v4.81 の π 回転で面が反転していた回帰の修正）
+    const rot = railRot(o.v) ?? ((typeof FORM_PROPS!=='undefined' && (FORM_PROPS[formOf(o.v)]||{}).facing) ? meshAngle(o.v.f) : 0);   // facing の無い form(VINE等)は回転しない（v4.81 の π 回転で面が反転していた回帰の修正）
     q.setFromAxisAngle(up,rot);
     m.compose(pos,q,scl); im.setMatrixAt(i,m);
     col.setHex(voxColor(o.v)); im.setColorAt(i,col); });
@@ -1006,7 +1032,8 @@ function atlasCss(val, plane){   // 2D セルの背景（アトラスを CSS ス
   const v=norm(val), row=atlasRow(v); if(!row) return null;
   const fi=atlasFace(v, VIEW_N[plane]), idx=row.f[fi], cs=S.cell, cx=idx%ATLAS.cols, cy=Math.floor(idx/ATLAS.cols);
   const tint = row.tint && ((row.tm||0)>>fi)&1 ? row.tint : '';
-  return {bg:(tint||'#131c1e')+' url("'+ATLAS.url+'") '+(-cx*cs)+'px '+(-cy*cs)+'px / '+(ATLAS.cols*cs)+'px '+(ATLAS.rows*cs)+'px no-repeat', blend:tint?'multiply':''};
+  const rr = plane==='WD' ? railRot(v) : null, rot = (rr!=null && Math.abs(Math.sin(rr))>0.5) ? 90 : 0;   // レールの上面図は線路方向へ回す
+  return {bg:(tint||'#131c1e')+' url("'+ATLAS.url+'") '+(-cx*cs)+'px '+(-cy*cs)+'px / '+(ATLAS.cols*cs)+'px '+(ATLAS.rows*cs)+'px no-repeat', blend:tint?'multiply':'', rot};
 }
 function texRefresh(){ syncVox(); if(S.view==='plan') renderGrid(); }   // 画像表示の再描画（3D/2D）
 function atlasMat(base){   // 役割色の材質（mat/ghostMat/dimMat/ghostDimMat）ごとに画像版をキャッシュ
@@ -1030,7 +1057,7 @@ function makeAtlasInst(items, geometry, material){   // 共有ジオメトリの
   const im = new THREE.InstancedMesh(g, material, n); im.count = items.length;
   const m=new THREE.Matrix4(), q=new THREE.Quaternion(), pos=new THREE.Vector3(), scl=new THREE.Vector3(1,1,1), up=new THREE.Vector3(0,1,0);
   items.forEach((o,i)=>{ pos.set(o.p[0]+.5,o.p[1]+.5,o.p[2]+.5);
-    const rot = atlasFacing(o.v) ? meshAngle(o.v.f) : 0;   // makeInstShape と同じ回転＋raw も facing を持つブロックなら回す（画像では向き×を重ねないため）
+    const rot = railRot(o.v) ?? (atlasFacing(o.v) ? meshAngle(o.v.f) : 0);   // makeInstShape と同じ回転＋raw も facing を持つブロックなら回す（画像では向き×を重ねないため）
     q.setFromAxisAngle(up,rot); m.compose(pos,q,scl); im.setMatrixAt(i,m); });
   im.instanceMatrix.needsUpdate = true;
   im.userData.items = items; im.userData.ownGeo = true; return im;
@@ -1437,13 +1464,14 @@ function renderGrid(){
     const key=planeKeyAt(hh,vv,layer), v=S.vox.get(key);
     c.dataset.on = v?1:0;
     const tx = v && texOn() ? atlasCss(v, S.plane) : null;   // 画像表示（対象外は役割色）
-    if(tx){ c.style.background = tx.bg; if(tx.blend) c.style.backgroundBlendMode = tx.blend; c.dataset.tex = 1; }
+    if(tx && tx.rot){ const t=document.createElement('div'); t.className='texrot'; t.style.background=tx.bg; t.style.transform='rotate('+tx.rot+'deg)'; c.style.background='#131c1e'; c.appendChild(t); c.dataset.tex = 1; }   // 回転は子要素で（背景は回せない）
+    else if(tx){ c.style.background = tx.bg; if(tx.blend) c.style.backgroundBlendMode = tx.blend; c.dataset.tex = 1; }
     else if(v) c.style.background = v.s==='raw' ? '#9a8f7a' : roleHex(v.r);   // 役割色でセル表示（raw は固定色）
     if(S.mode==='info' && S.inspect===key) c.dataset.inspect=1;   // 選択の起点セル（情報表示元）
     if(inR(selR,hh,vv)) c.dataset.sel=1;                          // 選択範囲
     if(inR(srcR,hh,vv)) c.dataset.clipsrc=cc.mode;                // 切取/コピー元
     if(inR(dstR,hh,vv)) c.dataset.clipdst=1;                      // 貼り付け先プレビュー
-    if(S.labels && v && S.cell>=9){ const lab=labelOf(v); if(lab){ c.textContent=lab; c.style.fontSize=Math.max(6,Math.min(9,Math.floor(S.cell*0.5)))+'px'; } }   // 聖典 form 名（FULLBLOCK除外）
+    if(S.labels && v && S.cell>=9){ const lab=labelOf(v); if(lab){ if(tx&&tx.rot){ const sp=document.createElement('span'); sp.className='texlab'; sp.textContent=lab; c.appendChild(sp); } else c.textContent=lab; c.style.fontSize=Math.max(6,Math.min(9,Math.floor(S.cell*0.5)))+'px'; } }   // 聖典 form 名（FULLBLOCK除外）
     if(hlF && v && !hlMatch(v)) c.dataset.dim=1;   // 選択 form×slot 以外を減光
     c.dataset.below = (layer>0 && S.vox.has(planeKeyAt(hh,vv,layer-1)) && !v)?1:0;
     c.dataset.cx=(hh+1)%4===0?1:0; c.dataset.cz=(vv+1)%4===0?1:0;
