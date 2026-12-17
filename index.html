@@ -457,7 +457,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.31';
+const APP_VERSION = '5.32';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -2643,28 +2643,29 @@ function renderLoaded(){   // 各ボタン右にファイル名（無ければ�
   const set=(id,v)=>{ const el=$(id); if(el) el.textContent=v||''; };
   set('#fn-place', S.files.place); set('#fn-palette', S.files.palette); set('#fn-structure', S.files.structure);
 }
-// 保存先フォルダ（S.dirs[kind]）から開く。対応端末は showOpenFilePicker(保存と同じ id で最後のフォルダを共有)、非対応は <input type=file> にフォールバック
-async function pickAndLoad(kind, pickerId, importFn, fallbackSel){
+// 読込の対応表は1箇所（kind→import関数・ピッカーid・フォールバック input）。onclick/onchange はこれを参照（泣き別れ防止）
+const LD={ place:{imp:palImport, id:'bp-place', fb:'#pal-file'}, palette:{imp:palImportPalette, id:'bp-palette', fb:'#pal-file2'}, structure:{imp:importStructure, id:'bp-structure', fb:'#pal-file3'} };
+function doImport(kind, text, name){ setLoaded(kind, name); try{ LD[kind].imp(text); }catch(err){ status(kind+' を読めません: '+((err&&err.message)||err)); } }   // ファイル名セットを import より先に＝解析失敗でファイル名表示が消えない
+// 保存先フォルダ（S.dirs[kind]）から開く。対応端末は showOpenFilePicker(保存と同じ id で最後のフォルダを共有)、非対応は常設 <input type=file> にフォールバック
+async function pickAndLoad(kind){ const c=LD[kind];
   if(FS_OK && window.showOpenFilePicker){
-    try{ const opt={types:[{description:'JSON',accept:{'application/json':['.json']}}], id:pickerId};
+    try{ const opt={types:[{description:'JSON',accept:{'application/json':['.json']}}], id:c.id};
       pickerStart(opt, S.dirs[kind]);   // 保存と同じ id＝同じフォルダで開く
       const [fh]=await window.showOpenFilePicker(opt); pickerUsed(opt.id);
-      importFn(await (await fh.getFile()).text()); setLoaded(kind, fh.name); return;
+      const f=await fh.getFile(); doImport(kind, await f.text(), f.name); return;
     }catch(e){ if(e && e.name==='AbortError') return; }
   }
-  $(fallbackSel).click();
+  $(c.fb).click();
 }
-$('#pal-load').onclick       = ()=>pickAndLoad('place',     'bp-place',     palImport,        '#pal-file');   // place → 本体(S.vox)
-$('#pal-load-pal').onclick   = ()=>pickAndLoad('palette',   'bp-palette',   palImportPalette, '#pal-file2');  // palette
-$('#pal-loadstruct').onclick = ()=>pickAndLoad('structure', 'bp-structure', importStructure,  '#pal-file3');  // structure
+$('#pal-load').onclick       = ()=>pickAndLoad('place');       // place → 本体(S.vox)
+$('#pal-load-pal').onclick   = ()=>pickAndLoad('palette');     // palette
+$('#pal-loadstruct').onclick = ()=>pickAndLoad('structure');  // structure
 // 読込モーダル各行の「新規作成」＝空にリセット＋読込ファイル名クリア（確認なし・status 通知・place/structure は Undo 可）
 function newPlace(){ pushHist(); S.vox=new Map(); setLoaded('place',''); changed(); renderGrid(); renderSpine(); renderPalList(); $('#loadmodal').classList.remove('on'); status('新規 place を作成しました（空のモデル・Undo可）'); }
 function newPalette(){ S.pal.map={}; setLoaded('palette',''); renderPalList(); changed(); $('#loadmodal').classList.remove('on'); status('新規 palette を作成しました（割当をクリア）'); }
 function newStructure(){ pushHist(); S.vox=new Map(); S.pal.map={}; setLoaded('structure',''); changed(); renderGrid(); renderSpine(); renderPalList(); $('#loadmodal').classList.remove('on'); status('新規 structure を作成しました（place+palette を空に・Undo可）'); }
 $('#new-place').onclick=newPlace; $('#new-palette').onclick=newPalette; $('#new-structure').onclick=newStructure;
-$('#pal-file').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ palImport(r.result); setLoaded('place', f.name); e.target.value=''; }; r.readAsText(f); };
-$('#pal-file2').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ palImportPalette(r.result); setLoaded('palette', f.name); e.target.value=''; }; r.readAsText(f); };
-$('#pal-file3').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ importStructure(r.result); setLoaded('structure', f.name); e.target.value=''; }; r.readAsText(f); };
+['place','palette','structure'].forEach(kind=>{ const inp=$(LD[kind].fb); if(inp) inp.onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ doImport(kind, r.result, f.name); e.target.value=''; }; r.readAsText(f); }; });   // フォールバック input も対応表 LD を参照（1箇所）
 function updateLdMode(){   // ラジオ：place・palette / structure のどちらか一方のみ読込ボタンを活性
   const st=(document.querySelector('input[name=ldmode]:checked')||{}).value==='st';
   $('#pal-load').disabled=st; $('#pal-load-pal').disabled=st; $('#pal-loadstruct').disabled=!st;
