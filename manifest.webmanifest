@@ -1,6 +1,6 @@
 {
   "name": "mc-blueprint",
-  "version": "5.35",
+  "version": "5.36",
   "short_name": "mc-blueprint",
   "description": "マイクラ用の立体設計図を作り、JSONとして書き出すエディタ",
   "start_url": "./index.html",

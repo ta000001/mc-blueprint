@@ -459,7 +459,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.35';
+const APP_VERSION = '5.36';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -995,18 +995,21 @@ function atlasFaces(v, row){   // 6面タイル（状態別 v があれば優先
   row = row || atlasRow(v); if(!row) return null;
   if(row.v && v.props) for(const k in v.props){ const t=row.v[((RD&&RD.faceApp[k])||k)+'='+v.props[k]]; if(t) return t; }
   return row.f; }
-async function loadAtlas(){
+let ATLAS_ERR = '', ATLAS_LOADING = null;   // 最後の失敗理由／読込中の Promise（重複読込を防ぐ）
+function loadAtlas(){ if(ATLAS) return Promise.resolve(); return ATLAS_LOADING || (ATLAS_LOADING = loadAtlasOnce().finally(()=>{ ATLAS_LOADING=null; })); }
+async function loadAtlasOnce(){   // 起動時に加え「画像」押下時にも再試行する（通信失敗で起動時に取れなかった場合の回復）
   try{
+    ATLAS_ERR = '';
     const r = await fetch('./blockatlas.json?v='+APP_VERSION, {cache:'no-cache'});
-    if(!r.ok) return;
+    if(!r.ok){ ATLAS_ERR = 'blockatlas.json HTTP '+r.status; return; }
     const j = await r.json(), byBlock = {};
     for(const b of (j.blocks||[])) byBlock[b.block] = b;
     const url = './blockatlas.png?v='+encodeURIComponent(j.version||APP_VERSION);
-    const tex = await new Promise((res,rej)=> new THREE.TextureLoader().load(url, res, undefined, rej));
+    const tex = await new Promise((res,rej)=> new THREE.TextureLoader().load(url, res, undefined, ()=>rej(new Error('blockatlas.png を読めません'))));
     tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
     ATLAS = {version:j.version, cols:j.cols, rows:j.rows, tile:j.tile||16, byBlock, tex, url, mats:new Map()};
     fillVer(); if(S.texView) texRefresh();
-  }catch(e){ console.warn('blockatlas', e); }
+  }catch(e){ ATLAS_ERR = (e && e.message) || String(e); console.warn('blockatlas', e); }
 }
 function atlasShader(shader){   // MeshLambertMaterial の map 参照を「面→タイル→アトラス UV」に差し替え
   shader.uniforms.uAtlas = {value: new THREE.Vector3(ATLAS.cols, ATLAS.rows, ATLAS.tile)};
@@ -1082,7 +1085,10 @@ function makeAtlasInst(items, geometry, material){   // 共有ジオメトリの
   im.userData.items = items; im.userData.ownGeo = true; return im;
 }
 function setTex(v){   // トグル「画像」（3D/2D 共通）。アトラス未同期なら切り替えない
-  if(v && !ATLAS){ status('画像アトラスがありません（MOD で /abtest exportatlas → sync）'); v=false; }
+  if(v && !ATLAS){   // 未読込なら再試行してから切り替える
+    status('画像を読み込み中…');
+    loadAtlas().then(()=>{ if(ATLAS) setTex(true); else status('画像を読み込めません：'+(ATLAS_ERR||'不明')+'（通信を確認してもう一度「画像」）'); });
+    return; }
   S.texView = v; ['#b-tex','#pl-tex','#pv-tex'].forEach(id=>{ const b=$(id); if(b) b.setAttribute('aria-pressed', v); });
   texRefresh(); }
 function makeOutline(cells, material){   // 各セルの単位立方体エッジをまとめた1本の LineSegments
