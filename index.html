@@ -459,7 +459,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.36';
+const APP_VERSION = '5.37';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -834,8 +834,35 @@ function buildRailGeo(gk){
   const W=0.75, L=0.5+W/2, c=(0.5-W/2)/2;   // カーブ: 中心から各方向の縁まで伸ばした腕2本
   const arm=(a)=>{ const e=railVec(Number(a)); return e[0] ? box3(L,T,W, e[0]*c,y,0) : box3(W,T,L, 0,y,e[2]*c); };
   const [a,b]=gk.slice(7).split('_'); return mergeGeo(arm(a), arm(b)); }
+/* ---- フェンス/塀（form FENCE）: 隣の FENCE・フルブロックへ腕を伸ばす（MC の接続と同じ見た目）。向きは内部ベクトルで直接持つ（回転なし） ----
+   塀かどうかは palette の mat から引いた block id（*_wall）で判定。塀の直線（向かい合う2方向だけ）は MC と同じく支柱なしの一枚壁。 */
+const FENCE_DIRS = [[0,0,1],[0,0,-1],[1,0,0],[-1,0,0]];   // 内部 +z/-z/+x/-x（キーのビット順）
+const isFenceVox = (n)=> n && n.s==='others' && n.ot==='FENCE';
+function fenceIsWall(v){ const id = matKey('FENCE', (S.pal&&S.pal.map&&S.pal.map[v.r])||''); return /_wall$/.test(id||''); }
+function fenceKey(v, k){   // 'FENCE_<F|W>_<4bit>'。k（内部 'x,y,z'）が無ければ単独柱
+  let bits='';
+  if(k){ const [x,y,z]=k.split(',').map(Number);
+    for(const [dx,,dz] of FENCE_DIRS){ const n=S.vox.get(K(x+dx,y,z+dz)); const nn=n&&norm(n);
+      bits += (nn && (isFenceVox(nn) || nn.s==='fullblock')) ? '1' : '0'; } }
+  else bits='0000';
+  return 'FENCE_'+(fenceIsWall(v)?'W':'F')+'_'+bits; }
+function buildFenceGeo(gk){
+  const wall = gk[6]==='W', bits = gk.slice(8), on = FENCE_DIRS.filter((_,i)=>bits[i]==='1');
+  const arm = (e, from, wdt, hgt, cy)=>{ const len=0.5-from, c=from+len/2;
+    return e[0] ? box3(len,hgt,wdt, e[0]*c,cy,0) : box3(wdt,hgt,len, 0,cy,e[2]*c); };
+  let parts=[];
+  if(wall){
+    const straight = on.length===2 && on[0][0]===-on[1][0] && on[0][2]===-on[1][2];
+    if(straight){ const e=on[0]; parts.push(e[0] ? box3(1,0.875,0.375, 0,-0.0625,0) : box3(0.375,0.875,1, 0,-0.0625,0)); }   // 直線＝一枚壁（支柱なし）
+    else { parts.push(box3(0.5,1,0.5, 0,0,0)); for(const e of on) parts.push(arm(e, 0.25, 0.375, 0.875, -0.0625)); }
+  } else {
+    parts.push(box3(0.25,1,0.25, 0,0,0));
+    for(const e of on){ parts.push(arm(e, 0.125, 0.125, 0.1875, -0.03125)); parts.push(arm(e, 0.125, 0.125, 0.1875, 0.34375)); }   // 横木2本（MC の高さ 6-9px / 12-15px）
+  }
+  return parts.reduce((a,b)=>a?mergeGeo(a,b):b, null); }
 function geoFor(gk, v){   // gk が静的登録に無ければ状態依存で生成
   if(GEOS[gk]) return GEOS[gk];
+  if(gk.startsWith('FENCE_'))  return GEOS[gk]=buildFenceGeo(gk);
   if(gk.startsWith('RAIL_'))   return GEOS[gk]=buildRailGeo(gk);
   if(gk.startsWith('VINE_'))   return GEOS[gk]=buildVineGeo(v);
   if(gk.startsWith('BAMBOO_')) return GEOS[gk]=buildBambooGeo(v);
@@ -843,8 +870,8 @@ function geoFor(gk, v){   // gk が静的登録に無ければ状態依存で生
 }
 const vineKey   = (v)=>{ const P=v.props||{}; const b=k=>pTrue(P,k)?1:0; return 'VINE_'+b('up')+b('north')+b('south')+b('east')+b('west'); };
 const bambooKey = (v)=>{ const P=v.props||{}; return 'BAMBOO_'+(P.age||'0')+'_'+(P.leaves||'none'); };
-const geoKey = (v)=> (v.s==='fullblock' || v.s==='raw') ? (railGeoKey(v) || 'full')
-  : v.s==='others' ? (v.ot==='DOOR' ? 'door_'+(v.hg||'left')
+const geoKey = (v, k)=> (v.s==='fullblock' || v.s==='raw') ? (railGeoKey(v) || 'full')
+  : v.s==='others' ? (v.ot==='DOOR' ? 'door_'+(v.hg||'left') : v.ot==='FENCE' ? fenceKey(v, k)
       : v.ot==='VINE' ? vineKey(v) : v.ot==='BAMBOO_PLANT' ? bambooKey(v)   // 状態依存
       : (GEOS[v.ot] ? v.ot : 'other'))  // 聖典 form 名で直接引く（未登録は 'other'）
   : (v.s==='trapdoor' && v.o==='true') ? 'trapdoor_open'   // 開はhalf非依存で同一形状
@@ -1206,7 +1233,7 @@ function syncVox(){
   const hl=S.hlForm;   // 選択 form×slot を強調・他を減光
   outlineMat.opacity = texOn() ? 0.14 : 0.32; outlineGhostMat.opacity = texOn() ? 0.03 : 0.06;   // 画像表示中はセルの線を薄く（絵を見やすく）
   const below={}, above={}, belowDim={}, aboveDim={}, belowCells=[], aboveCells=[], belowTrap=[], aboveTrap=[], belowFull=[], aboveFull=[], labelSet=[];
-  S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), tex=!!atlasRow(v), gk=geoKey(v)+(tex?ATLAS_SFX:''), up=p[1]>S.layer;   // 作業面(断面)より上は半透明（palette 一覧3Dも同じ）
+  S.vox.forEach((val,k)=>{ const v=norm(val), p=k.split(',').map(Number), tex=!!atlasRow(v), gk=geoKey(v,k)+(tex?ATLAS_SFX:''), up=p[1]>S.layer;   // 作業面(断面)より上は半透明（palette 一覧3Dも同じ）
     labelSet.push({p,v});   // ラベルは作業面の上下に関わらず全ブロック対象
     const match = !hl || hlMatch(v);
     if(!match){ (up?aboveDim:belowDim)[gk] ??= []; (up?aboveDim:belowDim)[gk].push({p,v}); return; }   // 非該当は減光メッシュのみ（枠/詳細なし）
