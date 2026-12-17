@@ -459,7 +459,7 @@ h1{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const APP_VERSION = '5.33';
+const APP_VERSION = '5.34';
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const K=(x,y,z)=>x+','+y+','+z;
@@ -806,12 +806,27 @@ function railShape(v){   // レールなら RD.rail の定義 {set:[a,b]}|{ascen
   return relMapOf(blockProps(v.raw)).shape==='rail' ? RD.rail[t] : null; }
 const railVec = (a)=> FDIR[FAC_I[RD.facInv[a]]];   // 相対角度（FRONT=0・時計回り）→ 内部ベクトル
 const railStraight = (d)=> d.set && d.set[0]%8===d.set[1]%8;   // 対面ペア＝直線
-function railRot(v){   // インスタンスの Y 回転（+z を線路方向へ）。レールでなければ null、カーブは 0（向きはジオメトリ）
+function railCurveTex(v){ const row=atlasRow(v); return !!row && atlasFaces(v,row)!==row.f; }   // カーブの絵（状態別テクスチャ rail_corner）が使えるか
+const sameDirs = (a,b,e1,e2)=> (a===e1&&b===e2)||(a===e2&&b===e1);
+const vecEq = (p,q)=> Math.round(p[0])===q[0] && Math.round(p[2])===q[2];
+function railRot(v){   // インスタンスの Y 回転。レールでなければ null。直線/坂=+z を線路方向へ／カーブ(絵あり)=絵のカーブ(局所 +z と +x を結ぶ=MC south_east)をつながる2方向へ／カーブ(絵なし)=0（L 字ジオメトリが向きを持つ）
   const d=railShape(v); if(!d) return null;
-  const e = d.ascend!=null ? railVec(d.ascend) : railStraight(d) ? railVec(d.set[0]) : null;
-  return e ? Math.atan2(e[0], e[2]) : 0; }
+  if(d.ascend!=null || railStraight(d)){ const e=railVec(d.ascend!=null ? d.ascend : d.set[0]); return Math.atan2(e[0], e[2]); }
+  if(!railCurveTex(v)) return 0;
+  const e1=railVec(d.set[0]), e2=railVec(d.set[1]);
+  for(let k=0;k<4;k++){ const t=k*Math.PI/2, rz=[Math.sin(t),0,Math.cos(t)], rx=[Math.cos(t),0,-Math.sin(t)];
+    if((vecEq(rz,e1)&&vecEq(rx,e2))||(vecEq(rz,e2)&&vecEq(rx,e1))) return t; }
+  return 0; }
+function railCssRot(v){   // 2D 上面図の CSS 回転(度・時計回り)。画面の上/右/下/左＝内部 +z/-x/-z/+x（画面右=W+）
+  const d=railShape(v); if(!d) return 0;
+  if(d.ascend!=null || railStraight(d)) return railVec(d.ascend!=null ? d.ascend : d.set[0])[0] ? 90 : 0;   // 横向きは 90°
+  if(!railCurveTex(v)) return 0;
+  const SCR=[[0,0,1],[-1,0,0],[0,0,-1],[1,0,0]], e1=railVec(d.set[0]), e2=railVec(d.set[1]), id=(e)=>SCR.findIndex(q=>q[0]===e[0]&&q[2]===e[2]);
+  const i1=id(e1), i2=id(e2);
+  for(let k=0;k<4;k++) if(sameDirs((2+k)%4,(1+k)%4,i1,i2)) return 90*k;   // 絵のカーブ＝画像の下と右（MC south_east）
+  return 0; }
 function railGeoKey(v){ const d=railShape(v); if(!d) return null;
-  return d.ascend!=null ? 'RAIL_ASC' : railStraight(d) ? 'RAIL_FLAT' : 'RAIL_C_'+d.set.join('_'); }
+  return d.ascend!=null ? 'RAIL_ASC' : (railStraight(d) || railCurveTex(v)) ? 'RAIL_FLAT' : 'RAIL_C_'+d.set.join('_'); }
 function buildRailGeo(gk){
   const T=RAIL_T, y=-0.5+T/2;
   if(gk==='RAIL_FLAT') return box3(1,T,1, 0,y,0);
@@ -976,6 +991,10 @@ function atlasRow(v){   // 画像表示の対象なら atlas の行（block id: 
   const id = v.s==='raw' ? v.raw : matKey(formOf(v), (S.pal&&S.pal.map&&S.pal.map[v.r])||'');
   return (id && ATLAS.byBlock[id]) || null;
 }
+function atlasFaces(v, row){   // 6面タイル（状態別 v があれば優先＝atlas.json の "prop=値"。面キーは相対名で照合）。3D/2D 共通の単一ソース
+  row = row || atlasRow(v); if(!row) return null;
+  if(row.v && v.props) for(const k in v.props){ const t=row.v[((RD&&RD.faceApp[k])||k)+'='+v.props[k]]; if(t) return t; }
+  return row.f; }
 async function loadAtlas(){
   try{
     const r = await fetch('./blockatlas.json?v='+APP_VERSION, {cache:'no-cache'});
@@ -1030,9 +1049,9 @@ function atlasFace(v, n){   // 世界法線 n の面 → モデル面番号（0 
 }
 function atlasCss(val, plane){   // 2D セルの背景（アトラスを CSS スプライトで切り出し・着色面は multiply）。対象外は null
   const v=norm(val), row=atlasRow(v); if(!row) return null;
-  const fi=atlasFace(v, VIEW_N[plane]), idx=row.f[fi], cs=S.cell, cx=idx%ATLAS.cols, cy=Math.floor(idx/ATLAS.cols);
+  const fi=atlasFace(v, VIEW_N[plane]), idx=atlasFaces(v,row)[fi], cs=S.cell, cx=idx%ATLAS.cols, cy=Math.floor(idx/ATLAS.cols);
   const tint = row.tint && ((row.tm||0)>>fi)&1 ? row.tint : '';
-  const rr = plane==='WD' ? railRot(v) : null, rot = (rr!=null && Math.abs(Math.sin(rr))>0.5) ? 90 : 0;   // レールの上面図は線路方向へ回す
+  const rot = plane==='WD' ? railCssRot(v) : 0;   // レールの上面図は線路方向へ回す
   return {bg:(tint||'#131c1e')+' url("'+ATLAS.url+'") '+(-cx*cs)+'px '+(-cy*cs)+'px / '+(ATLAS.cols*cs)+'px '+(ATLAS.rows*cs)+'px no-repeat', blend:tint?'multiply':'', rot};
 }
 function texRefresh(){ syncVox(); if(S.view==='plan') renderGrid(); }   // 画像表示の再描画（3D/2D）
@@ -1046,7 +1065,7 @@ function makeAtlasInst(items, geometry, material){   // 共有ジオメトリの
   const g = geometry.clone();
   const n = Math.max(1,items.length), tA = new Float32Array(n*3), tB = new Float32Array(n*3), tint = new Float32Array(n*4), ax = new Float32Array(n);
   const col = new THREE.Color();
-  items.forEach((o,i)=>{ const row = atlasRow(o.v), f = row.f;
+  items.forEach((o,i)=>{ const row = atlasRow(o.v), f = atlasFaces(o.v, row);
     tA[i*3]=f[0]; tA[i*3+1]=f[1]; tA[i*3+2]=f[2]; tB[i*3]=f[3]; tB[i*3+1]=f[4]; tB[i*3+2]=f[5];
     if(row.tint){ col.set(row.tint); tint[i*4]=col.r; tint[i*4+1]=col.g; tint[i*4+2]=col.b; tint[i*4+3]=row.tm||0; }
     ax[i] = AXIS_I[o.v.ax]||0; });

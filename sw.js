@@ -1,4 +1,4 @@
-const CACHE = 'blueprint-v5.33';
+const CACHE = 'blueprint-v5.34';
 const ASSETS = [
   './',
   './index.html',
